@@ -1,0 +1,73 @@
+{
+  "hf_generate_B1_tok_s": 50.1,
+  "hf_generate_B1_ms_per_tok": 19.95,
+  "eager_fused_static_kv_B1_tok_s": 77.6,
+  "greedy_token_match_vs_hf_64": "64/64",
+  "hip_graph_concurrency_scaling_1gpu": {
+    "B=1": {
+      "total_tok_s_1gpu": 228.3,
+      "projected_tok_s_2gpus": 456.6,
+      "ms_per_decode_step": 4.38,
+      "speedup_vs_hf_B1": 4.6
+    },
+    "B=8": {
+      "total_tok_s_1gpu": 1487.5,
+      "projected_tok_s_2gpus": 2975.0,
+      "ms_per_decode_step": 5.38,
+      "speedup_vs_hf_B1": 29.7
+    },
+    "B=16": {
+      "total_tok_s_1gpu": 2457.3,
+      "projected_tok_s_2gpus": 4914.5,
+      "ms_per_decode_step": 6.51,
+      "speedup_vs_hf_B1": 49.0
+    },
+    "B=32": {
+      "total_tok_s_1gpu": 3566.8,
+      "projected_tok_s_2gpus": 7133.6,
+      "ms_per_decode_step": 8.97,
+      "speedup_vs_hf_B1": 71.2
+    },
+    "B=64": {
+      "total_tok_s_1gpu": 4737.2,
+      "projected_tok_s_2gpus": 9474.4,
+      "ms_per_decode_step": 13.51,
+      "speedup_vs_hf_B1": 94.5
+    }
+  },
+  "step12000_ptq_b8_l4_generations": [
+    {
+      "prompt": "In computer science and artificial intelligence, large language models are",
+      "step12000_ptq_b8_l4_65mb": "used to create and analyze large-scale data, such as the internet, the internet, and other data sources. These models are used to analyze and analyze large datasets, such as the internet, the internet, and other data sources. The use of these models in the development and deployment of these models is a significant challenge in"
+    },
+    {
+      "prompt": "The history of the Roman Empire began when Augustus became the first",
+      "step12000_ptq_b8_l4_65mb": "of the Roman Empire. The Roman Empire was the first of the Roman Empire's most important historical events. The Roman Empire was the first of the most important Roman Empire's most important historical events. The Roman Empire was the first of the most important Roman Empire's most important historical events. The Roman Empire was the first of"
+    },
+    {
+      "prompt": "During the nineteenth century, advances in physics and chemistry led to",
+      "step12000_ptq_b8_l4_65mb": "the development of the first known scientific theories. These theories were not only the first to understand the nature of the universe but also to the development of the scientific community. The first of these theories was the first to understand the nature of the universe, which was the first to understand the nature of the universe. The second to"
+    },
+    {
+      "prompt": "<|im_start|>user\nExplain clearly in three short points how photosynthesis works in plants.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "step12000_ptq_b8_l4_65mb": "Photosynthesis is a fundamental process in plants, and it is the process by which plants convert sunlight into chemical energy. Here are three short points in three short points:\n\n1. **Photosynthesis**:  \n   - **Photosynthesis**:  \n     - **Photosynthesis**:  \n     - **Photosynthesis**:  \n     - **"
+    },
+    {
+      "prompt": "<|im_start|>user\nA train travels 180 km in 3 hours. At the same speed, how far will it travel in 5 hours? Show your steps.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "step12000_ptq_b8_l4_65mb": "We are given the train travels **180 km in 3 hours**. We are told that the train travels **180 km in 5 hours**.\n\nLet\u2019s denote the time it takes for the train to travel the same distance as the train.\n\nThe train travels **180 km in"
+    },
+    {
+      "prompt": "<|im_start|>user\nWrite a clean Python function `is_palindrome(s: str) -> bool` that checks if a string is a palindrome.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "step12000_ptq_b8_l4_65mb": "Here's a clean Python function `is_palindrome(s: str) -> bool` that checks if a string is a palindrome:\n\n```python\ndef is_palindrome(s: str) -> bool:\n    # Check if the string is a palindrome\n    s = s.lower()\n    # Check if the string is a"
+    },
+    {
+      "prompt": "<|im_start|>user\nWhy does ice float on liquid water instead of sinking?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "step12000_ptq_b8_l4_65mb": "Ice is a **water** (or **water) that is **water** in the **water** way. It is a **water** that is **water** in the **water** way. It is **water** that is **water** in the **water** way. It is **water** that"
+    },
+    {
+      "prompt": "The Pacific Ocean is the largest and deepest of Earth's oceanic divisions, extending from",
+      "step12000_ptq_b8_l4_65mb": "the ocean's surface to the ocean's surface. The ocean's surface is the largest and the largest of all the ocean's oceanic and oceanic regions. The ocean's surface is the largest and the largest of all the ocean's oceanic and oceanic regions. The ocean's surface is the largest and the largest"
+    }
+  ],
+  "peak_vram_at_B64_gib": 7.71
+}

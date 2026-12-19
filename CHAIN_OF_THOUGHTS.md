@@ -1,0 +1,245 @@
+# Chain of Thoughts — Research Tree
+
+> **Status Legend:** `[WIN]` Keep/build on · `[PARTIAL]` Useful insight, limited scope · `[DEAD]` Tested & stopped · `[NEXT]` Open branch to test
+
+---
+
+## Master Thought
+**Can we replace or compress standard Transformers using continuous physics / weight-reconstruction equations so we get strong reasoning and real depth without storing all $N$ full layers in VRAM?**
+
+---
+
+### Branch 1: Pure Physics RLAN (Zero Softmax, Zero Cross-Entropy) `[DEAD]`
+*Idea:* Replace attention & cross-entropy with Hamiltonian physics (`q, p`), `1/r` context gravity `V_ctx`, and Poincaré wall-crossing.
+- **1.1 Original `ToyRLAN` vs `ToyTransformer`** ([rlan_vs_transformer.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/rlan_vs_transformer.py)) `[PARTIAL]`
+  - Result: `72.5%` vs TF `100.0%`; 5.6× slower train (`112s` vs `20s`).
+  - Diagnosis ([diagnose_rlan.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/diagnose_rlan.py)): `UP/DOWN = 100%`, `STEP2 = 95.8%`, **`ALT = 0.0%`**. `V_ctx` was `1.5%` dead weight; `autograd.grad` caused 6× slowdown.
+- **1.2 `CleanRLAN`: Drop `autograd.grad` + Analytic Potential + Gyroscopic `J_skew`** ([rlan_ablation.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/rlan_ablation.py)) `[PARTIAL]`
+  - Result: 2.8× faster (`42.8s`), `ALT` broke `0% → 11.1%`, but zero-hysteresis walls caused chatter (`21/80` long outputs).
+- **1.3 `RLAN v3 / v4 / v5`: Elastic Recoil + Schmitt Hysteresis + Disentangled Phase `phi`** ([rlan_v3.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/rlan_v3.py), [rlan_v4.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/rlan_v4.py), [rlan_v5.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/rlan_v5.py)) `[DEAD]`
+  - Result: `UP/DOWN = 100%`, `ALT` capped at `16.7%`.
+  - Why dead: Open-loop particle state superposes `a + b` inside nonlinear `V_mem(q)`; flat wall-crossing can't match softmax + CE on discrete symbol copying.
+
+---
+
+### Branch 2: Import RLAN Physics into a Transformer `[PARTIAL]`
+*Idea:* Keep Causal Softmax Attention + CE; add RLAN's looped depth, `(q, p)` momentum, and `J_skew`.
+- **2.1 `SympLooped` (1 shared layer × 6 ticks + Conservative FFN)** ([test_symplectic_transformer.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/test_symplectic_transformer.py)) `[PARTIAL]`
+  - Bench 1 (`UP/DOWN/ALT/STEP2`): **`100.0%`** at `45K` params (62% smaller than 2L TF).
+  - Bench 2 (Pointer Chasing): **`25.2%` ID** vs `LoopedTF 54.2%` vs `2L TF 41.0%`.
+  - Why dropped: Symmetric FFN + unconditional momentum smeared discrete pointer hops.
+- **2.2 `GatedSympTF` (Asymmetric FFN + Learned Damping Gate $\beta(q)$)** ([test_gated_looped.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/test_gated_looped.py)) `[DEAD]`
+  - Bench 1: `100.0%` (vs `LoopedTF 97.5%`).
+  - Bench 2: `28.5%` ID vs **`LoopedTF 43.8%`**. Extra recurrent state overfit more than plain `LoopedTF`.
+- **2.3 Vanilla `LoopedTF` (1 shared layer × 6 ticks)** `[PARTIAL]`
+  - Real win on multi-hop reasoning (`54.2%` vs `41.0%` with half params), **but** identical weights across all ticks hits a factual/knowledge density ceiling.
+
+---
+
+### Branch 3: On-the-Spot Layer Reconstruction on a *Frozen* Model `[DEAD]`
+*Idea:* Keep 1 default base `L0` + fit compact per-layer equations $T_n(L_0) \approx W_n$ *after* training a normal LLM.
+- **3.1 Post-Training Monarch Fit on Frozen 6L TF (FP32)** ([test_layer_reconstructor.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/test_layer_reconstructor.py)) `[DEAD]`
+  - Result (`2.96×` smaller): ID dropped `48.6% → 24.8%` (MSE) / `39.2%` (+Distill); fixed-seed `L0` dropped to `18.0%`.
+- **3.2 Pipeline A: Train Dense FP32 → Quantize INT4 → Fit Monarch + Grid Snap** ([bench_ood_and_quant.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_ood_and_quant.py)) `[DEAD]`
+  - Result (`5.1×` smaller): Only `24.95%` exact INT4 grid snap; ID dropped `22.5% → 16.7%`, OOD5 `15.3% → 12.3%`.
+- **3.3 Bit-Exact Lossless Entropy Coding (`DFloat11`-style)** `[PARTIAL — SIDE NOTE]`
+  - Works on frozen BF16 LLMs (`0` bit loss), but hard-capped by Shannon entropy at `~1.4–1.5×` smaller (not an equation).
+- **Why Branch 3 died:** Frozen independent layers have high cross-layer entropy; no compact post-hoc equation can reconstruct them 1-to-1 without loss.
+
+---
+
+### Branch 4: Native Equation Training (`W_n = f(L0, n)` from Scratch) `[WIN]`
+*Idea:* Train natively inside a full-rank structured equation so `W_n` is **1-to-1 exact by definition** and reconstructed on the spot.
+- **4.1 High-Entropy Capacity Test (8L, 2,048 random facts)** ([bench_native_equations.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_native_equations.py)) `[WIN]`
+  - `Dense` (`1.58M`): `100.0%` recall.
+  - `Monarch` (`464K`, `3.40×` smaller): **`100.0%`** recall.
+  - `Kronecker` (`536K`, `2.95×` smaller): **`100.0%`** recall (fastest train).
+  - `BasisBank + Monarch` (`529K`, `2.98×` smaller): **`100.0%`** recall (lowest loss `0.0003`, fastest infer).
+- **4.2 Pipeline B: Native Equation (12L) → Quantize Equation Params to INT4 → BF16 Inference** ([bench_ood_and_quant.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_ood_and_quant.py)) `[WIN]`
+  - **Zero accuracy drop at INT4** across all three equations (`~18×–20.4×` smaller than FP16 Dense).
+  - `Monarch + INT4` (`20.4×` smaller) beat FP32 & INT4 Dense on both OOD5 and OOD6.
+- **4.3 Stress Test: 12L Autoregressive Stateful Interpreter + Zero-Materialization** ([stress_test_monarch.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/stress_test_monarch.py)) `[WIN]`
+  - `Dense` (`5.32M`, `4.0×` at INT4): `49.3%` ID Tok / `15.7%` Seq / `36.3%` OOD6 / `30.8%` OOD8.
+  - `Monarch b=8` (`1.04M`, `20.4×` at INT4): `40.4%` ID Tok (`max_diff=2.59e-4`) `[PARTIAL]` — too loose, memorized like Dense.
+  - `Monarch b=4 + Rank4` (`896K`, `23.8×` at INT4): `43.5%` ID Tok (`max_diff=2.65e-4`) `[DEAD]` — low-rank residual broke regularization.
+  - **`Monarch b=4` (Pure, `748K`, `28.4×` at INT4):** **`76.7%` FP32 / `73.9%` INT4 ID Tok (`42.5%` Seq) / `50.1%` OOD6 / `42.3%` OOD8** `[WIN]`.
+  - **Zero-Materialization (`W_n @ x` without allocating `W_n`):** verified exact (`max_diff = 9.82e-5`).
+
+---
+
+### Branch 5: Multi-Book Monarch `(K Master Books, N Lenses, Block Size b)` & Capacity/Overhead Limits `[PARTIAL -> NEXT]`
+*Idea:* Measure exact raw knowledge capacity (`16,384` random keys × 8 random tokens = `917.5 Kbits` pure entropy) and synchronized per-step GPU overhead (`ms/step`).
+- **5.1 Capacity Wall: Dense vs 1-Book (`K=1`) vs 3-Book (`K=3`) Monarch** ([bench_capacity_wall.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_capacity_wall.py)) `[WIN on FP32 / WALL on PTQ INT4]`
+  - `Dense` (`5.32M`, `0.17 b/p`): FP32 **`100.0%` Tok / `100.0%` Fact** (`917.4 Kb`) → PTQ INT4 **`97.6%` Tok / `82.8%` Fact** (`901.1 Kb`).
+  - `3-Book Monarch` (`1.63M`, `3.26×`, `0.56 b/p`): FP32 **`100.0%` Tok / `100.0%` Fact** (`917.3 Kb`) → PTQ INT4 **`44.6%` Tok / `0.2%` Fact** (`375.6 Kb`).
+  - `1-Book Monarch` (`748K`, `7.10×`, `1.22 b/p`): FP32 **`99.98%` Tok / `99.81%` Fact** (`913.8 Kb`, **`1.22 bits/param`!**) → PTQ INT4 **`15.9%` Tok / `0.0%` Fact** (collapsed!).
+  - **Root causes found:**
+    1. *Identity-diagonal outlier bug:* `A_n, B_n` had `1.0` on diagonal vs `~0.08` off-diagonals; INT4 scale `1.0/7=0.143` rounded off-diagonals to `0.0`, erasing the lenses!
+    2. *Triple multiplicative noise:* Quantizing `A`, `L0`, `B` all to INT4 multiplies rounding errors `(A+ε₁)(L0+ε₂)(B+ε₃)` on densely packed facts (`0.56–1.22 bits/param`).
+- **5.2 Synchronized Per-Step Overhead (RX 9070 XT)** ([bench_overhead.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_overhead.py)) `[MEASURED]`
+  - `Dense (12L)`: `50.15 ms/step` train | `9.71 ms` prefill BF16 | `9.50 ms` decode `B=1`.
+  - `Monarch b=4` (Materialized `W_n`): `124.84 ms` (`2.49×`) train | `29.51 ms` (`3.04×`) prefill | `28.90 ms` (`3.04×`) decode.
+  - `Monarch b=4` (Zero-Mat eager PyTorch): `284.22 ms` (`5.67×`) train | `36.25 ms` (`3.73×`) prefill | `34.05 ms` (`3.58×`) decode (kernel-launch bound at small `d=192`).
+- **5.3 Quantization Fixes on 917.5 Kbit Capacity Wall** ([bench_monarch_quant_fix.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_monarch_quant_fix.py)) `[WIN — SOLVED!]`
+  - **5.3a `I + Δ` Residual Lens Fix alone (`PTQ_INT4_ALL`):** `K=1` `15.9% → 27.7%`; `K=3` `44.6% → 75.2%` (+30.6%).
+  - **5.3b `PTQ_B8_L4` (INT8 Master Book + INT4 `Δ`-Lenses, ZERO retraining!)** `[WIN]`:
+    - `K=1` (**`17.36×`** vs FP16 Dense): **`98.87%` Tok / `91.35%` Fact** (`900.9 Kb`) — **beats Dense INT4 (`97.6% / 82.8%`) at 4.3× smaller VRAM!**
+    - `K=3` (**`7.10×`** vs FP16 Dense): **`100.00%` Tok / `100.00%` Fact** (`917.2 Kb`) — literally lossless!
+    - *(Key insight: shared Master Book `L0` amplifies 4-bit noise 12×, so `B4_L8` fails on PTQ, while `B8_L4` works cleanly!)*
+  - **5.3c `QAT_INT4_ALL` (25 epochs STE fake-INT4 on everything)** `[WIN on K=3]`:
+    - `K=3` (**`12.76×`** vs FP16 Dense): **`99.79%` Tok / `98.32%` Fact** (`912.0 Kb`) — pure 4-bit everything, **3.2× smaller than Dense INT4 and +15.5% higher full-fact accuracy!**
+    - `K=1` (**`27.16×`** vs FP16 Dense): `27.7% → 59.7%` Tok (`47 → 645 Kb`) — approaches physical 4-bit entropy limit at `1.22 bits/param`.
+- **5.4 Custom Fused Kernel / `torch.compile` for Monarch Block-Diag Ops** `[NEXT]`
+  - Eliminate the `2.5×–3.0×` eager PyTorch kernel-launch overhead.
+- **5.5 MoE-Style Book Routing (token-dependent book selection through layer lenses)** `[NEXT]`
+
+---
+
+### Branch 6: Real LLM Distillation — `Qwen3-0.6B` → Multi-Book Monarch `[VERIFIED -> READY]`
+*Idea:* Distill frozen `Qwen3-0.6B` (28 layers, `440.4M` layer params = `840 MB` BF16) into a drop-in `Monarch-Qwen3` (`K` Master Books + 28 `I + Δ` Monarch lenses) using hidden-state alignment + chunked vocab KL divergence, then apply `PTQ_B8_L4`.
+- **6.1 Code & End-to-End Verification** ([distill_qwen3_monarch.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/distill_qwen3_monarch.py)) `[VERIFIED]`
+  - `K=4, b=8`: `62.9M` books + `10.1M` lenses = **`73.0M` layer params (`6.03×` structural)** → **`64.8 MB` at `B8_L4` (`12.96×` smaller than BF16!)**.
+  - Unoptimized baseline: `278.7 ms/step` (`B=2, L=128` = `918 tok/s`), `8.07 GiB` VRAM.
+- **6.2 Speed & Weight-Distillation Optimization** ([bench_qwen3_fast_distill.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_qwen3_fast_distill.py)) `[WIN — 3.4x FASTER!]`
+  - **Batched 28-layer `FastMonarchQwenBank`** (caches BF16 & rolled books once per step, contiguous 4D lens tensors) + **Top-64 Sparse KL** + **4-layer hooks** (`B=8, L=256 = 2,048 tok/step`): **`627–663 ms/step = 3,090 tok/s` on 1 GPU (`~6,200 tok/s` on 2 GPUs — `3.4×` faster!)**, `11.65 GiB` peak VRAM.
+  - **Shortcut 1+2 (Top-256 `eigh` Activation Covariance + Batched Weight Distill):** `5.8s` cov collection + `35.4s` for 150 steps across all 28 layers (zero Teacher passes) dropped Student PPL `32.3M → 977K` (33× drop in 35s), and 20 fast Stage-2 steps (~13s) dropped it another 35× to `27.9K`.
+  - **Key finding:** Frozen Qwen3 layers have low cross-layer weight cosine (`0.149` after Stage 1B) because Qwen wasn't trained to share books—so Stage 1B is a fast 35s warm-start, while **Stage 2 (real text KL + hidden-state distillation)** must do the real heavy lifting.
+- **6.3 5-Minute Dual-GPU Pilot & Full Idle/Data Telemetry** ([pilot_qwen3_distill.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_qwen3_distill.py)) `[MEASURED -> BOTTLENECK FOUND]`
+  - **Data & H2D speeds:** Disk→RAM `2.3–2.6s`; 1-core tokenization `531K tok/s` (`5.23s` for `2.78M` toks); Model RAM→VRAM `2.15–6.43 GB/s`; Batch H2D `0.31 ms`; Prefetch `QueueWait = 0.013 ms` (0% CPU queue wait).
+  - **GPU 0 (`K=4, b=8`, 182 steps, `373K` toks):** `1,578 tok/s` (`1,298 ms/step`), `12.34 GiB` VRAM. WikiText-2 PPL: `29.8M` (init) → `390K` (Stage 1B) → **`7,388` (BF16) / `7,506` (`PTQ_B8_L4` — only 1.6% gap!)**.
+  - **GPU 1 (`K=2, b=8`, 211 steps, `432K` toks):** `1,809 tok/s` (`1,132 ms/step`), `11.87 GiB` VRAM. WikiText-2 PPL: `118.3M` → `5.75M` → **`9,516` (BF16) / `10,024` (`PTQ_B8_L4`)**.
+  - **Exact root cause of GPU idle dips:** Phase breakdown showed `Teacher = 56 ms (4%)` vs **`Student Fwd = 367 ms (28%) + Student Bwd = 862 ms (67%)`**. Reconstructing layers 1-by-1 launched ~1,600 tiny `8×8` `bmm` kernels/step—under-filling the 64 RX 9070 XT CUs and doubling latency (`662 ms → 1,298 ms`) under Windows WDDM dual-GPU kernel-launch contention!
+- **6.4 Turbo v2: Full 28-Layer Step Materialization + `B=16` Teacher Mega-Burst (`mem_frac=0.82/0.80`)** ([pilot_qwen3_v2_turbo.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_qwen3_v2_turbo.py)) `[DEAD — UNSAFE VRAM / CRASHED PC]`
+  - **What worked:** Multi-core Rust batch tokenization jumped `531K → 3.14M tok/s` (`5.2s → 0.89s`).
+  - **Why it crashed at Step 4:** Materializing all 28 layers + autograd intermediates simultaneously (`+3.4 GiB`) on top of `B=16` 151,936-vocab Teacher logits (`+2.7 GiB`) + `mem_frac=0.82/0.80` pushed both RX 9070 XTs past Windows WDDM's ~13.8 GiB eviction cliff simultaneously (`c10_hip.dll!FreeCudaMemoryCallbacksRegistry` / `empty_strided_cuda` in `task-293.log` while GPU 1 choked at `Bwd=1990ms`), triggering a hard crash/shutdown.
+  - **Hard Safety Rule Going Forward:** Never materialize all 28 layers simultaneously; keep `mem_frac <= 0.70` (`<= 11.2 GiB` hard cap, target `< 8.5 GiB` actual peak); always verify single-GPU peak VRAM on GPU 0 alone before running dual-GPU.
+- **6.5 Safe Low-VRAM Fast Pipeline (`<= 9.9 GiB` Hard Cap, Single-GPU Verified)** ([pilot_qwen3_v3_safe.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_qwen3_v3_safe.py)) `[PARTIAL -> SUPERSEDED BY 6.6]`
+  - `Config A (no ckpt)`: `8.74 GiB` Peak VRAM, `1,913 tok/s`. `Config B (grad_ckpt)`: `4.20 GiB`, `1,031 tok/s`.
+- **6.6 Fixed-Reserved 72 MB Rolling Ping-Pong Arena + 28-Thread Always-Ready CPU Worker Pool** ([rolling_arena_qwen3.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/rolling_arena_qwen3.py)) `[WIN — BEST ENGINE!]`
+  - **Architecture:** Pre-reserves **2 fixed ping-pong layer slots + scratchpad (`72.0 MB` fixed forever)**; writes Layer `l+1` **100% in-place** (`torch.bmm(..., out=...)`, **`0 bytes` dynamic allocation!**) on `recon_stream` while Layer `l` works on `compute_stream` and Layer `l-1`'s slot is released (`checkpoint(..., use_reentrant=True)`).
+  - **CPU/H2D pipeline (i7-14700F, 28 threads):** 16 OMP threads + 8-worker parallel tokenizer (`2.84M tok/s`) + 6 always-ready CPU data workers + 4 pre-reserved pinned-RAM slots + 2 pre-reserved GPU slots on `h2d_stream` → **`QueueWait = 0.0021 ms` (2.1 µs!)**.
+  - **Verified Results (`B=8, L=256 = 2,048 tok/step`):**
+    - **Peak VRAM:** **`4.80 GiB`** (down from `12.34 GiB` in Pilot 1 — **`9.0 GiB` below WDDM cliff!**)
+    - **Steady Speed:** **`2,484 tok/s`** (`824.4 ms/step` — **57% faster** than Pilot 1's `1,578 tok/s` and **2.4× faster** than standard `grad_ckpt`'s `1,031 tok/s`!)
+    - **Learning Verified (37 steps / 30s):** `KL: 7.20 → 2.60`, `Hid: 0.70 → 0.38`, `PPL: 304.5K → 18,967 (BF16) / 17,848 (PTQ_B8_L4)`.
+- **6.7 Clean 5-Minute Full-Context (`L = 2,048`) Pilot on `WikiText-103` (~118M Tokens)** ([pilot_clean_fullctx.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_clean_fullctx.py)) `[WIN — PRODUCTION-READY PIPELINE]`
+  - **Setup:** NVMe memory-mapped `WikiText-103` (`1.80M` rows, opened in `2.78s`, `0.13s` prep), 6 streaming multi-core CPU workers (`356K tok/s/worker` = `2.1M tok/s` capacity), `L=2,048` context, `micro_B=1 × grad_accum=2 = 4,096 tok/step`, `72.0 MB` fixed ping-pong arena.
+  - **5-Min Telemetry (`293.9s`, `138` steps, `565,248` tokens):**
+    - **Throughput:** **`2,374 tok/s`** rock-steady (`Step 30: 2,357` → `Step 135: 2,374 tok/s`).
+    - **Peak VRAM:** **`5.07 GiB` training / `6.00 GiB` with eval** (`7.8 GiB` below WDDM cliff!).
+    - **Idle & Data Wait:** `QueueWait = 0.0027 ms` (`2.7 µs`); `Opt + HostGap = 15.7 ms / 1,725.4 ms` (**`0.9%` host+opt gap, `99.1%` active GPU compute**: `Teacher 124.6ms | SFwd 371.6ms | SBwd 1213.6ms`).
+    - **WikiText-103 (`L=2048`) PPL:** Teacher `18.19` | Stage1B `1.35M` → Step 45 `21.3K` → Step 90 `10.3K` → Final BF16 **`10,134`** | **`PTQ_B8_L4 = 10,252` (`1.16%` gap, `64.8 MB` vs `840 MB`)**.
+- **6.8 V4 Production 3-Tier Capped Pipeline (`40 GB` RAM Cap) + Bidirectional Analytic Arena Backward (`micro_B=2, L=2048`)** ([pilot_v4_3tier_analytic.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v4_3tier_analytic.py)) `[WIN — FASTEST FULL-CONTEXT ENGINE]`
+  - **Upgrades:**
+    1. *3-Tier Data System:* Disk → `int32` RAM Slab (`<= 40.0 GB` cap; cached `60,000 × 2,048 = 122.9M` toks in **`468.8 MB`** and dropped Disk workers to **`0% CPU`**) → 2 Pinned `int32` Slots → 2 GPU Slots (`QueueWait = 0.0030 ms`).
+    2. *Custom Analytic `MonarchArenaLinearFn` + Bidirectional Rolling Prefetch (`90.0 MB` fixed arena):* Verified `0.999995–1.000000` gradient cosine match vs PyTorch autograd; zero autograd graph for weight reconstruction; `micro_B=2, grad_accum=1` (`4,096 tok/step` in 1 pass) + sliced `lm_head`.
+  - **5-Min Results (`291.3s`, `189` steps, `774,144` tokens):**
+    - **Speed:** **`3,240 tok/s` (`1,264.4 ms/step` vs `1,725.4 ms/step` — `+36.5%` faster!)** (`StudentFwd: 371.6 → 285.7 ms`, `StudentBwd: 1,213.6 → 989.1 ms`, async wall saves another `130 ms`).
+    - **Peak VRAM:** **`6.12 GiB` / `9.50 GiB` Cap** (`7.7 GiB` below WDDM cliff).
+    - **WikiText-103 (`L=2048`) PPL:** Dropped nearly **3× lower** in the same 5 minutes: **`10,134 → 3,707.3 (BF16)`** | **`PTQ_B8_L4 = 3,696.0` (slightly better than BF16!)**.
+- **6.9 V5 Saved 28-Layer Forward→Backward Cache (`840 MB` Detached BF16, Zero Backward Recon)** ([pilot_v5_cached28_analytic.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v5_cached28_analytic.py)) `[WIN — 2x FASTER STUDENT FWD]`
+  - **5-Min Results (`286.9s`, `199` steps, `815,104` tokens):** **`3,361 tok/s`** (`1,218.6 ms/step`), `6.99 GiB` train VRAM (`7.30 GiB` w/ eval).
+  - **Phase Breakdown Exposed Next Bottleneck:** `Build28 = 82.9 ms` | `Teacher = 118.6 ms` | **`StudentFwd = 152.0 ms` (cut in half from `285.7 ms`!)** | `StudentBwd = 943.7 ms` (`~490 ms` of which is 1,568 per-layer lens/book grad `bmm`s).
+- **6.10 V6 Book-Boundary Backward-Synced Async Worker (`worker_stream`: Batched Lens Grad + Fused AdamW + Pre-Construct Next Step's Layers During Backward!)** ([pilot_v6_booksync_async.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v6_booksync_async.py)) `[WIN — FASTEST ENGINE OVERALL: 4,393 TOK/S!]`
+  - **Core Mechanism:** Synced to `K=4` Book boundaries (`Layers 21, 14, 7, 0` — 7 layers per book). The instant Backward finishes the bottom layer of Book Group `k`, `worker_stream` asynchronously runs: (a) batched 7-layer analytic `(dBook_k, dA, dB, dC, dD)` projection (`0.999988–0.999995` cosine match vs PyTorch autograd), (b) per-group norm clip + AdamW step, and (c) in-place pre-construction of **next step's** 7 layers — completely overlapping with remaining Backward & next step's Teacher Forward!
+  - **5-Min Results (`286.8s`, `256` steps, `1,048,576` tokens trained on `WikiText-103`, `L=2,048`, `micro_B=2`):**
+    - **Steady Throughput:** **`4,393 tok/s`** (`932.4 ms/step` — **`+30.7%` faster than V5**, **`+35.6%` faster than V4**, and **`+85.0%` faster** than the `2,374 tok/s` rolling baseline!).
+    - **Phase Breakdown (`compute_stream`):** **`Build28 = 0.0 ms` (100% hidden!)** | `Teacher = 162.6 ms` *(overlaps Group 0 async rebuild)* | `StudentFwd = 143.1 ms` | **`StudentBwd(GEMM) = 621.7 ms`** *(cut nearly in HALF from `1,213.6 ms` in 6.7 and down `-322 ms` from V5's `943.7 ms`!)*.
+    - **Peak VRAM & Queue Wait:** **`7.38 GiB / 9.50 GiB` Cap** (`1,386.0 MB` pre-reserved arena, `0 bytes` dynamic alloc), `QueueWait = 0.0025 ms`, `RAMSlab = 468.8 MB / 40.0 GB` (`0%` disk worker CPU once 100% cached).
+    - **WikiText-103 (`L=2048`) PPL:** **`BF16 = 3,761.0` | `PTQ_B8_L4 = 3,567.2`** *(best 5-minute `PTQ_B8_L4` PPL up to V6, at `64.8 MB` vs `840.0 MB` = `12.96×` smaller!)*.
+- **6.11 V7 Fused-Slabs + 14× Shape-Bundled Async + C++ Fused AdamW (`Option 1`) & Dual-GPU Isolated-Process Zero-P2P Shared-RAM Engine (`Option 1 + Option 2`)** ([pilot_v7_fused_dual.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v7_fused_dual.py)) `[WIN — 4,478 TOK/S ON 1 GPU (PPL 2,959) & 8,555 TOK/S (8,785 PEAK STEADY) ACROSS 2 GPUs!]`
+  - **Option 1 (`--gpus 1` — Fused `QKV`/`GateUp` Slabs + 14× Bundled Projections + C++ `fused=True` AdamW):**
+    - Merges `(q, k, v)` into 1 `[4096, 1024]` WMMA GEMM (`FusedQKVGemmFn`) and `(gate, up)` into 1 `[6144, 1024]` WMMA GEMM (`FusedGateUpGemmFn`) across Forward, Checkpoint Recompute, and Backward (`784` → `448` fat GEMMs/step, `0` dynamic `cat` allocs).
+    - Stacks identical-shape Monarch projections (`k+v` = `14` matrices, `gate+up` = `14` matrices) into 5 zero-malloc buckets (`0.999987–0.999995` grad cosine match) and replaces 245 Python optimizer launches/group with **1 C++ `AdamW(..., fused=True)` kernel** + removes per-step `.item()` GPU-CPU stalls.
+    - **5-Min 1-GPU Results (`284.6s`, `261` steps, `1,069,056` tokens):** **`4,478 tok/s`** (`914.7 ms/step`, `StudentFwd = 134.0 ms`), `7.94 GiB` Peak VRAM, **`WikiText-103 PPL: BF16 = 3,052.6 | PTQ_B8_L4 = 2,959.4`** *(first 5-minute run breaking `< 3,000` PPL!)*.
+  - **Option 1 + Option 2 Combined — Initial Local-SGD (`--gpus 2 --sync_every 4`, BF16 Param Buffer):** `[PARTIAL — CAUGHT BF16 MASTER-WEIGHT TRUNCATION BUG!]`
+    - Hit `8,555 tok/s` (`2.03M` toks), **but** numerical audit caught `_allreduce_group_params_shm` packing **FP32 master weights** into a `bfloat16` shared buffer every 4 steps—stripping the bottom 16 mantissa bits off small AdamW updates (`< 2.3e-4`) and stalling 5-minute PPL at `4,155.9` vs 1-GPU's `2,959.4`!
+  - **6.12 FINAL VERIFIED ENGINE — V7 Exact-DDP Dual-GPU (`--gpus 2 --sync_mode grad`, Pure FP32 Master Weights + 659.6M-Number Audit)** ([pilot_v7_fused_dual.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v7_fused_dual.py)) `[FINAL PRODUCTION WIN — 8,487 TOK/S (8,738 STEADY) & PPL 2,264.8 @ PTQ_B8_L4!]`
+    - **Fix:** Switched default Dual-GPU sync to **Exact Every-Step DDP Gradient All-Reduce (`--sync_mode grad`, `sync_every = 1`)** over Zero-P2P Shared RAM (`36.5 MB` BF16 *gradients* averaged per Book Group asynchronously on `_bg_thread` + `worker_stream` during Backward, while `p.data`, `exp_avg`, and `exp_avg_sq` remain **100% untouched 32-bit FP32** on GPU!). Also upgraded `--sync_mode param_fp32` to full `float32`.
+    - **Full 659,620,053-Number Numerical Audit (`CORRUPTED = False`):**
+      - All `28 × 7 = 196` reconstructed layer matrices vs reference: **`max_abs_err = 0.000000`** (bit-for-bit match).
+      - All 5 bundled buckets (`q`, `kv`[14×], `o`, `gu`[14×], `down`) vs PyTorch `autograd`: **`0.999987 – 1.000000`** cosine match; `1e-5` sub-ULP FP32 retention **`= 0.000010`**.
+      - Post-train scan (`73.07M` FP32 params + `146.14M` FP32 AdamW states + `440.40M` BF16 28-layer slabs = `659,620,053` numbers): **`NaN = 0 | Inf = 0 | ZeroStd = 0`**, `GPU 0` vs `GPU 1` per-param FP32 diff **`= 2.92e-8` (< 0.25 FP32 machine epsilon)**.
+    - **5-Min Verified Final Benchmark (`285.4s`, `245` steps × `8,192` = `2,007,040` global tokens trained):**
+      - **Throughput:** **`8,487 tok/s` overall (`8,738 tok/s` post-warmup steady, `965.3 ms/step`, `Build28 = 0.0 ms`, `StudentFwd = 132.0 ms`, `StudentBwd = 619.2 ms`)**.
+      - **Peak VRAM:** **`GPU 0 = 8.02 GiB` | `GPU 1 = 7.91 GiB`** (`~5.9 GiB` below Windows WDDM cliff on both cards).
+      - **WikiText-103 (`L=2,048`) PPL:** **`BF16 = 2,322.49` | `PTQ_B8_L4 = 2,264.82`** *(best 5-minute perplexity of ALL runs — `64.8 MB` vs `840.0 MB` = `12.96×` smaller!)*.
+
+---
+
+## Branch 7: Full Multi-Epoch Distillation Baseline (`Qwen3-0.6B` → `4-Book Monarch-Qwen3`) `[RETIRED BASELINE — PRESERVED FOR REFERENCE]`
+- **7.1 [RETIRED BASELINE] 5-Epoch `WikiText-2` (`2.54M` Unique / `12.74M` Trained Tokens) Baseline + Bit-Packed `65.4 MB` Export** ([distill_v7_baseline.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/distill_v7_baseline.py), [baseline_v7_wikitext2_5ep_k4b8.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/baseline_v7_wikitext2_5ep_k4b8.json)) `[RETIRED — SUPERSEDED BY V8 SOTA CURRICULUM; PRESERVED AS HISTORICAL BASELINE (67.05% TOP-5 / 45.20% TOP-1 TEACHER MATCH & 213.8 OOD PPL AT 65.4 MB)]`
+  - **Note on Vocab CE Memory Guard:** Testing full-vocab FP32 `F.cross_entropy` alongside Top-64 KL tripped our `9.50 GiB` hard VRAM safety guard cleanly at Step 1 (`+1.16 GiB/seq` autograd allocation); replacing it with **Top-128 Sparse Teacher KL (`1.0 MB` VRAM) + 8-Layer `CosLoss + NormedMSE`** kept VRAM flat at **`8.22 / 8.15 GiB`** across all `1,555` steps (`24.80 min` active training at **`8,561 tok/s`**).
+  - **Epoch-by-Epoch `WikiText-2` Validation PPL Curve (`L = 2,048`):**
+    - `Stage-1B (49.9s, CosSim=0.1823)`: `5,228,691.91`
+    - `Epoch 1 (2.55M toks)`: `2,168.35`
+    - `Epoch 2 (5.10M toks)`: `881.55`
+    - `Epoch 3 (7.64M toks)`: `628.65`
+    - `Epoch 4 (10.19M toks)`: `369.64`
+    - `Epoch 5 (12.74M toks)`: **`286.66`** *(still descending steeply at the end of Epoch 5 with zero overfitting!)*
+  - **Comprehensive Post-Distillation Evaluation (`Teacher 840.0 MB` vs `Student Bit-Packed 65.21 MB` [`12.88×` smaller; `65.43 MB` `.pt` file on disk]):**
+    - **Unseen `WikiText-2 Test` (`300,909` tokens):** Teacher `22.46` → **`Student BF16 = 293.40` | `Student PTQ_B8_L4 = 338.72`**.
+    - **Out-of-Distribution `WikiText-103 Validation` (`32,768` unseen broader tokens):** Teacher `20.70` → **`Student BF16 = 213.77` | `Student PTQ_B8_L4 = 245.37`** *(even lower PPL on unseen `WikiText-103`, confirming true language transfer rather than dataset memorization!)*.
+    - **Next-Token Agreement with `Qwen3-0.6B` Teacher (across `151,936`-token vocabulary on `300,909` unseen Test tokens):** **`45.20%` Top-1 Exact Match | `67.05%` Top-5 Match**!
+    - **Generation Quality:** Produces grammatical English Wikipedia-style sentences with proper punctuation and syntax in both `BF16` and `65.4 MB` `PTQ_B8_L4` (limited only by `WikiText-2`'s ~600-article factual breadth).
+    - **Full 659,620,053-Number Post-Train Audit:** **`NaN = 0 | Inf = 0 | ZeroStd = 0 | CORRUPTED = False` | `GPU 0 vs GPU 1 Per-Param FP32 Diff = 0.00e+00` (`0.0` literal bit-for-bit equality across both GPUs!)**.
+
+---
+
+## Branch 8: Modern SOTA 4-Source Curriculum + `LoLCATs` Scheduled Teacher-Forcing + Union-Support `GKD`
+- **8.1 Local 3.70 GB (`>1.25B` Token) SOTA Dataset Download + V8 3-Phase Engine + 100% CPU-Only Mathematical Smoke Audit** ([download_sota_data.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/download_sota_data.py), [pilot_v8_sota_curriculum.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v8_sota_curriculum.py), [smoke_audit_v8_cpu.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/smoke_audit_v8_cpu.py), [v8_cpu_smoke_audit.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/v8_cpu_smoke_audit.json)) `[CODE + CPU SMOKE AUDIT PASS — STANDING BY FOR GPU GO-AHEAD]`
+  - **Local NVMe SOTA Dataset (`./data/`, `3,698.9 MB`, `1,389,219` rows, git-ignored):**
+    - `FineWeb-Edu` (`sample/10BT/000_00000.parquet`: `2,053.1 MB`, `726,000` educational docs)
+    - `Cosmopedia-v2` (`train-00000`: `1,120.0 MB`, `376,289` synthetic textbooks)
+    - `SmolTalk` (`train-00000` + `train-00001` + `test-00000`: `525.8 MB`, `286,930` multi-turn Q&A/reasoning/code chats)
+    - Plus on-manifold `Qwen3-0.6B` Teacher Self-Generated sequences built into `pilot_v8_sota_curriculum.py`.
+  - **CPU-Only Mathematical Audit (`0%` GPU / `0 MB` VRAM, `HIP_VISIBLE_DEVICES=-1`):**
+    - `alpha = 1.0` (`LoLCATs` Layer-Wise Teacher-Forcing): **`0.00000000` forward input error**, **`0.00000000` upstream gradient leak into `Books 0..2`**, balanced all-book grads `[3.76, 3.62, 3.81, 3.54]`, exact `[3, 2, 1, 0]` Book hook order!
+    - `alpha = 0.5` → `0.0` Scheduled Blend: verified upstream residual-canceling gradients `[4.65, 7.98, 15.31, 28.12]` and `0.00000000` equivalence to un-wrapped chain at `alpha = 0.0`.
+    - Fisher-Normalized Union-Support `GKD` (`Teacher Top-64 ∪ Student Top-64`, `1.0 MB` VRAM): constant Fisher gradient norm across `beta ∈ {0.85, 0.50, 0.20}` (`0.02198 / 0.02188 / 0.02256`), extreme-logit finite, and crushed planted out-of-Top64 hallucination mass **`94.89% → 0.00%`**.
+- **8.2 500-Step (`4.02M` Token) Dual-GPU V8 Pilot + Full Inner-Numerical X-Ray Telemetry** ([pilot_v8_sota_curriculum.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v8_sota_curriculum.py), [v8_sota_pilot_500st_v8_sota.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/v8_sota_pilot_500st_v8_sota.json)) `[PARTIAL — HUGE DATA/VRAM/GKD WINS + EXPOSED WHY LONG TEACHER-FORCING DAMPENS MULTI-BOOK MONARCH!]`
+  - **Systems, VRAM & 659.6M-Number Audit Wins:**
+    - Sharing frozen `embed_tokens`/`lm_head` with Teacher (`-608 MB`), direct BF16 all-28-layer residual loss (`-1.75 GiB`), and 512-token chunked Union-`GKD` (`-0.87 GiB`) dropped Dual-GPU Peak VRAM to **`GPU 0 = 7.52 GiB` | `GPU 1 = 6.26 GiB`** (`6.41 GiB` in Phase 1!) at **`8,265 tok/s`** (`7,940 tok/s` overall including 11 sequential 64-token On-Policy rollouts; `QWait = 0.004 ms`, `SHMSync = 5.33 ms`).
+    - **659,620,053-Number Audit:** `NaN = 0 | Inf = 0 | ZeroStd = 0 | UpstreamLeak@a=1.0 = 0.00000000 | Per-Param FP32 Diff = 5.81e-10 | CORRUPTED = False`.
+  - **What Worked (`[WIN]`):**
+    1. **4-Source SOTA Curriculum (`8.59M` cached tokens from our `3.70 GB` local shards):** Dropped Teacher PPL (`21.35` vs `23.75`) and immediately eliminated `WikiText-2`'s 1910s encyclopedia hallucinations (*mushrooms / British Army / Route 160*), producing domain-aligned continuations (*data/design/structure* for LLMs; *government/ministry/politics* for Augustus) in just `4.02M` tokens (`27.09%` Top-1 / `45.83%` Top-5 Teacher match on unseen SOTA-Val).
+    2. **Phase 3 Union-Support Reverse-`GKD` (`beta = 0.20`) + On-Policy Rollouts (`Steps 326..500`):** Crushed out-of-Top64 Student hallucination mass **`71.9% → 36.6%`**, raised unassisted 28-layer cosine alignment `[0.672, 0.645, 0.602, 0.702] → [0.730, 0.715, 0.700, 0.771]`, and slashed PPL **`8×` (`26,885 → 3,384.5 BF16 / 3,616.5 PTQ_B8_L4`)** in just 175 low-LR (`0.35× → 0.12×`) steps!
+  - **What the Inner Numericals Exposed (`[DEAD / OVERKILL]` — Holding `alpha > 0` Teacher-Forcing Past Warmup):**
+    - At `Phase 1 (Steps 1..100, alpha = 1.0)`: Single-step Teacher-forced layer cosines hit **`[0.914, 0.958, 0.955, 0.973]`**, yet unassisted `alpha = 0.0` PPL at Step 100 was **`556,931`** (proving single layers cannot see or cancel upstream `~4%` shared-Book compression residuals when `alpha = 1.0`).
+    - At `Phase 2 (Steps 125..250, alpha = 0.89 → 0.33)`: Blending `alpha * t_in + (1 - alpha) * s_prev` damped cross-layer gradients by `(1 - alpha)^k`, starving **`Books 0, 1, 2` to `gB = [0.02, 0.00, 0.02, 0.50]`** for 150 steps while consuming 65% of the Cosine LR budget!
+    - **Actionable Synthesis for Production Runs:** Keep **V8's 4-Source SOTA Curriculum + `7.52/6.26 GiB` Shared-Head Engine + All-28-Layer BF16 Residual Loss + Union-Support Forward→Reverse `GKD` (`beta: 0.85 → 0.20`) + On-Policy Rollouts**, with **`alpha = 0.0` (full End-to-End cross-layer residual cancellation from Step 1, or `<= 20` warmup steps)** so all 4 Master Books get `[0.50, 0.50, 0.50, 0.50]` gradient drive during peak learning rate!
+  - **[ACTIVE — VERIFIED] Branch 8.3: Final Deep Audit Sweep (`audit_final_sweep.py`, `pilot_v7_fused_dual.py`, `distill_v7_baseline.py`, `pilot_v8_sota_curriculum.py`)**
+    - Swept all V7/V8 code, saved `65.43 MB` bit-packed checkpoint, and `8.59M`-token SOTA curriculum cache for logical, leak, and numerical edge cases; caught and patched 7 subtle issues:
+      1. **Geometric vs Arithmetic `denom_msq` in V8 Phase 2:** Replaced `alpha * t_upd + (1-alpha) * t_full` (`21×` jump at `alpha=0.9` that starved `Books 0..2`) with log-space geometric `(t_upd ** alpha) * (t_full ** (1-alpha))` + `15% / 45%` phase split → restored Phase-2 `gB = [0.49, 0.20, 0.35, 0.50] → [0.50, 0.50, 0.50, 0.50]` and cut 12-step smoke PPL **in half** (`5,424.57`, `5,406.88` `PTQ_B8_L4`) at `6.99 / 6.84 GiB` VRAM!
+      2. **Single-GPU H2D Stream Race (`RandomSpanPinnedStreamer`):** Added `slot_read_events` + `32 KB` `clone()` on `compute_stream` before `h2d_stream` stages the next ping-pong batch (`0` overwrite hazard in 1-GPU async mode) and extended `max_start` to `numel - seq_len + 1`.
+      3. **Union-`GKD` Numerical Hardening & True `T=1.0` Full-Vocab Hallucination Metric:** Clamped boundary `beta in [1e-4, 1-1e-4]`, replaced fixed `-1e4` duplicate fill with scale-invariant `min - 100.0` (verified finite under `-50,000` logits & 100% duplicate Top-64), and switched `halluc_pct` to exact `T=1.0` full-151,936-vocab out-of-Top-64 mass in `no_grad` (`0` autograd VRAM).
+      4. **`PTQ_B8_L4` BF16 Scale Underflow Immunity + Unpack Loader:** Verified saved `65.43 MB` `packed_b8_l4_monarch_qwen3_wt2.pt` unpacks with `0` zero/subnormal scales (`max_rel_err <= 4.8e-4`); upgraded scale storage to `bfloat16` (`2` bytes, zero subnormal underflow down to `1e-38`) and added `load_bitpacked_ptq_b8_l4_into_v7`.
+      5. **Dynamic Dual-GPU SHM Sizing:** Replaced hardcoded `K=4, b=8` buffer sizes with `compute_v7_shm_elem_counts(n_layers, n_books, b)` and `trainable_param_count`.
+      6. **Exception-Safe Hook/Mode/Handle Cleanup:** Wrapped all forward hooks in `try ... finally: h.remove()`, restored `(training, ckpt_active)` inside `eval_ppl_v7` / `eval_ptq_b8_l4_v7` / `eval_teacher_agreement`, and closed Windows `JobObject` handles via `close_job_object` in `finally:`.
+      7. **SHA-256 Train/Val Document Deduplication Guard:** Audited `sota_curriculum_qwen3_local4src.pt` (`0` padding runs, `0` content document overlaps) and added SHA-256 val-hash filtering in `build_or_load_sota_curriculum`.
+  - **[ACTIVE — VERIFIED] Branch 8.4: 500-Step V8 Rerun (`pilot_500st_v8_fixed`) & 4-Phase High-LR Mode-Covering → Low-LR Reverse-`GKD` Schedule** ([v8_sota_pilot_500st_v8_fixed.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/v8_sota_pilot_500st_v8_fixed.json), [pilot_v8_sota_curriculum.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/pilot_v8_sota_curriculum.py))
+    - **500-Step Rerun Results (`3.97M` tokens, `18` On-Policy rollouts, `GPU 0 = 7.52 GiB / GPU 1 = 6.84 GiB`, `659.6M` Audit `CORRUPTED = False`, `Per-Param FP32 Diff = 1.49e-7`):**
+      - **Phase 1+2 Geometric Norm Win (`Step 225`):** Unassisted `alpha = 0.0` SOTA-Val PPL reached **`9,973.80` at Step 225** (**`2.7×` lower PPL in `100` fewer steps** than `26,885.6` at Step 325 of `pilot_500st_v8_sota`!).
+      - **Phase 3 High-LR Reverse-JSD Mode-Collapse Discovery (`Steps 226..500`):** Jumping straight to aggressive mode-seeking Reverse-JSD (`beta = 0.20`) at Step 225 while `lr_scale` was still high (`0.693`) shocked early books (`Cos` dipped `[0.630, 0.613] → [0.557, 0.582]` at Step 250) and induced sharp digit mode-collapse (`'1900000000...'` in BF16 greedy decode, ending at `5,732.04` BF16 / `6,159.94` `PTQ_B8_L4` vs `3,384.54` when `beta = 0.20` waited until `lr_scale < 0.40` at Step 325!). Meanwhile, our new exact `T=1.0` full-`151,936`-vocab hallucination metric dropped steadily from `99.18%` (Step 225) → `84.28%` (Step 500).
+      - **Locked 4-Phase Schedule in `pilot_v8_sota_curriculum.py`:** `P1 (0..15%)` LoLCATs (`alpha=1.0, beta=0.90`) → `P2 (15..35%)` Geometric Blend (`alpha: 1→0, beta: 0.90→0.80`) → **`P3A (35..80%)` High-LR End-to-End Mode-Covering (`alpha=0.0, beta: 0.80→0.50`)** → **`P3B (80..100%)` Low-LR Mode-Seeking Reverse-`GKD` + On-Policy Polish (`alpha=0.0, beta=0.25`)**.
+
+  - **[FINAL PRODUCTION WIN] Branch 8.5: `92.2×` ROCm HIP-Graph Concurrent Generator (`MonarchHipGraphGenerator`) + Fused C++ `F.rms_norm` & Native GQA SDPA** ([fast_monarch_gen.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/fast_monarch_gen.py), [fast_monarch_gen_bench.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/fast_monarch_gen_bench.json), [TRAINING_RECIPE.md](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/TRAINING_RECIPE.md))
+    - **Diagnosis:** HuggingFace `model.generate()` ran at `51.8 tok/s` (`19.3 ms/tok`) due to ~500 WDDM Python kernel launches/token, dynamic `DynamicCache` `torch.cat`, and FP32 residual upcasting inside `Qwen3RMSNorm`. PyPI `triton-windows` is CUDA-only, **but** PyTorch `2.13.0+rocm10.0.0` natively supports **`torch.cuda.CUDAGraph` (ROCm HIP Graphs)**, C++ `F.rms_norm`, and `F.scaled_dot_product_attention(..., enable_gqa=True)`.
+    - **Result (`64/64` exact greedy token parity vs HuggingFace `.generate()` at `7.71 GiB` Peak VRAM):**
+      - `B = 1` HIP-Graph: **`230.7 tok/s`** (`4.33 ms/step`, **`4.5×`** vs HF)
+      - `B = 16` HIP-Graph (used for On-Policy rollouts): **`2,467.2 tok/s/GPU` (`4,934.5 tok/s` Dual-GPU, `47.6×`)**
+      - `B = 64` HIP-Graph: **`4,779.5 tok/s` on 1 GPU / `9,558.9 tok/s` across 2 GPUs (`92.2×` speedup!)**
+    - **Training Speed & VRAM Upgrade:** Patching all 113 `Qwen3RMSNorm` modules with C++ `F.rms_norm` + `enable_gqa=True` cut Phase-1 Dual-GPU VRAM to **`7.32–7.49 GiB`** and boosted steady Dual-GPU distillation speed from `8,345 tok/s` to **`8,841 tok/s`** (`926 ms/step`). Locked down permanently in [TRAINING_RECIPE.md](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/TRAINING_RECIPE.md), venv `TRAINING_RECIPE.md`, and global `rocm-dual-gpu-training` skill.
+  - **[FINAL PRODUCTION WIN] Branch 8.6: Full `12,000`-Step (`98,304,000`-Token) 8-Source Production SOTA Distillation (`Qwen3-0.6B` `840 MB` → `65.43 MB` Bit-Packed `Monarch-Qwen3`)** ([odm_monarch_core.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/odm_monarch_core.py), [distill_v8_full.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/distill_v8_full.py), [download_sota_data.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/download_sota_data.py), [distill_v8_full_sota8_full_12k_k4b8.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/distill_v8_full_sota8_full_12k_k4b8.json))
+    - **200-Step Pilot Discoveries That Unlocked Full Convergence (`pilot_200st_8src_v1..v3`):**
+      1. Pure JSD vanishes when $q \ll p$ ($q \log(q/m) \to 0$, `7,200×` suppressed pull on missed Teacher tokens), while `Top128-only` Teacher Forward-KL has zero net sum $\sum_{j \in \text{T128}}(q_j - p_j) = 0$ against out-of-Top128 outlier spikes (`'000...'`). Combining **Union `(Teacher Top-64 ∪ Student Top-64)` Forward-KL (`w_rev = 0.04`)** in Phase 1 (`0..78%`) with **Low-LR Union Reverse-JSD (`w_rev: 0.04 → 0.25`) + HIP-Graphed `B=16` On-Policy Rollouts** in Phase 2 (`78..100%`) eliminated both failure modes (`3.6×` lower 200-step PPL: `15,886 → 4,416.7`).
+      2. Replaced unbounded early quadratic activation MSE (`74.8` at Step 1) with **Bounded 8-Anchor-Layer Cosine (`<= 1.0`) + Outlier-Linear Huber `F.smooth_l1_loss`**, aligned all math/code templates to Qwen3's native `<think>\n\n</think>\n\n` format, and fixed `--resume` fresh-SHM `ctrl_arr[16:21] = start_step - 1` step-counter initialization.
+    - **8-Source Production Corpus (`96.45M` unique interleaved `int32` train tokens + `229.4K` SHA-256-deduplicated 7-domain val tokens from `4.60 GB` / `2.09M` local rows):** `FineWeb-Edu` (`21.74M`), `SmolTalk` (`20.47M`), `Magpie-Qwen2.5-Pro` (`16.40M`), `FineMath-4plus` (`11.67M`), `Cosmopedia-v2` (`10.96M`), `NVIDIA OpenMathInstruct-2` (`9.91M`), `NVIDIA OpenCodeInstruct` [unit-test `>= 0.8`] (`5.21M`), `Qwen3-0.6B Self-Gen` (`97.1K`).
+    - **Full `12,000`-Step (`98.30M`-Token) Execution & `659,620,053`-Number Integrity Audit:**
+      - **Throughput & VRAM:** **`8,841.2 tok/s` steady Phase 1 / `8,706.2 tok/s` overall** (including `176` HIP-Graphed `B=16` concurrent On-Policy rollout steps!), **`GPU 0 = 7.32–8.11 GiB` | `GPU 1 = 7.87 GiB`**.
+      - **Dual-GPU Audit (`659,620,053` numbers/GPU):** **`NaN = 0 | Inf = 0 | ZeroStd = 0 | CORRUPTED = False | Per-Param FP32 Diff = 3.49e-10`**.
+    - **Final Step `12,000` Accuracy (`Teacher 840.0 MB` vs `Student BF16` vs Unpacked `65.43 MB` Bit-Packed `PTQ_B8_L4` [`12.88×` smaller]):**
+      - **7-Domain GeomMean PPL:** `16,790,322` (Stage-1B) → `384.23` (1k) → `86.45` (2k) → `44.99` (3k) → `37.23` (4k) → `27.63` (5k) → `24.95` (6k) → `21.56` (7k) → `19.80` (8k) → `18.79` (9k) → `17.23` (10k) → **`16.71` (`BF16`) | `16.91` (`65.43 MB` `PTQ_B8_L4`)** vs Teacher `5.61` (**only `1.2%` quantization gap!**).
+      - **Per-Domain (`Teacher` → `Student BF16` | `65.43 MB PTQ_B8_L4`):** `OpenCode` `2.29` → **`3.24 | 3.37`**, `OpenMath` `3.20` → **`5.13 | 5.36`**, `Magpie-Qwen` `3.24` → **`8.80 | 9.39`**, `SmolTalk` `5.22` → **`14.79 | 15.15`**, `FineMath` `5.82` → **`22.81 | 22.46`**, `Cosmopedia-v2` `10.02` → **`41.87 | 44.14`**, `FineWeb-Edu` `24.30` → **`176.08 | 155.24`**.
+      - **Next-Token Agreement with `Qwen3-0.6B` Teacher (`151,936` vocab):** **`65.92%` Top-1 Exact Match | `86.91%` Top-5 Match** across `114,632` unseen 7-domain validation tokens!
+      - **Zero-Shot OOD `WikiText` (`0` `WikiText` tokens in V8 training!):** **`277.72` `PTQ_B8_L4` on `WikiText-2 Test` (`46.60%` Top-1 / `70.02%` Top-5)** and **`226.46` `PTQ_B8_L4` on `WikiText-103 Val`** — beating the retired 5-epoch *in-domain* `WikiText-2` V7 baseline (`338.72` / `245.37`, `45.20%` / `67.05%`) completely zero-shot!

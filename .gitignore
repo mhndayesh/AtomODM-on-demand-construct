@@ -1,0 +1,45 @@
+# Python & bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Model checkpoints, weights & large binary artifacts
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.onnx
+*.gguf
+*.ckpt
+checkpoints/
+weights/
+cache/
+hf_cache/
+data/
+
+# Secrets & environment files (NEVER commit credentials)
+.env
+.env.*
+*.key
+*.pem
+*secret*
+*token*.txt
+api_keys/
+
+# Temporary logs, local historical archive & profiling traces
+*.log
+*.trace.json
+*.nsys-rep
+*.pftrace
+tmp/
+scratch_tmp/
+local_archive/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
