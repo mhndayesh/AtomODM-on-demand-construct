@@ -2,7 +2,7 @@
 
 **On-the-Spot Layer Reconstruction Transformer**: instead of storing $N$ separate dense layer weight matrices in memory, ODM stores $K \ll N$ shared **Master Books** (`L_0 .. L_{K-1}`) plus $N$ tiny `I + Δ` block-diagonal **Lenses** (`A_l, B_l, C_l, D_l`) and constructs each layer on demand:
 
-$$W_l = A_l \, L_{b(l)} \, B_l^\top + C_l \, \operatorname{roll}(L_{b(l)}) \, D_l^\top, \qquad A_l = I + \Delta_{A,l}, \; B_l = I + \Delta_{B,l}$$
+$$W_l = A_l \, L_{b(l)} \, B_l^\top + C_l \, \mathrm{roll}(L_{b(l)}) \, D_l^\top, \qquad A_l = I + \Delta_{A,l}, \; B_l = I + \Delta_{B,l}$$
 
 Applied to **`Qwen/Qwen3-0.6B`** (`28` layers, `840.0 MB` BF16 layer weights → **`K = 4` `INT8` Master Books + `28` `INT4` `Δ`-Lenses = `65.43 MB` bit-packed `PTQ_B8_L4` [`12.88×` smaller]**):
 - **Accuracy (`12,000` steps / `98.30M` tokens across 8 specialized distillation datasets):**
