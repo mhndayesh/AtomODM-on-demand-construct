@@ -1,0 +1,197 @@
+{
+  "tag": "v9_1_deepseek_k4_engram_qat_3000st",
+  "mode": "train_v9",
+  "config": {
+    "v9_1_deepseek_ple": true,
+    "asymmetric": true,
+    "fact_lora": true,
+    "system_ram_engram": true,
+    "steps": 3000,
+    "qat_last_steps": 500
+  },
+  "total_tokens": 24576000,
+  "active_train_sec": 3007.07,
+  "effective_tok_s": 8172.7,
+  "peak_vram_gpu0_gib": 8.45,
+  "stage1b_fast_7dom_ppl": 7161775.55,
+  "pre_qat_baselines": {},
+  "bitpacked_b4_l4_sizes_mb": {
+    "brain_file_mb": 51.113,
+    "brain_raw_mb": 45.355,
+    "engram_ram_file_mb": 8.502,
+    "engram_ram_raw_mb": 8.5,
+    "brain_compression_vs_840mb": 18.52
+  },
+  "final_7domain_perplexity": {
+    "bf16_master_geom_mean": 44.62,
+    "bf16_master_by_domain": {
+      "fineweb_edu": 674.1,
+      "cosmopedia_v2": 166.78,
+      "magpie_qwen": 29.4,
+      "smoltalk": 42.04,
+      "openmath": 8.29,
+      "finemath": 53.14,
+      "opencode": 5.75
+    },
+    "ptq_b8_l4_geom_mean": 45.35,
+    "ptq_b8_l4_by_domain": {
+      "fineweb_edu": 693.34,
+      "cosmopedia_v2": 171.99,
+      "magpie_qwen": 29.98,
+      "smoltalk": 42.76,
+      "openmath": 8.34,
+      "finemath": 53.65,
+      "opencode": 5.76
+    },
+    "unpacked_disk_b4_l4_geom_mean": 46.0,
+    "unpacked_disk_b4_l4_by_domain": {
+      "fineweb_edu": 721.41,
+      "cosmopedia_v2": 177.09,
+      "magpie_qwen": 30.03,
+      "smoltalk": 43.93,
+      "openmath": 8.27,
+      "finemath": 54.65,
+      "opencode": 5.73
+    }
+  },
+  "unpacked_b4_l4_teacher_agreement_7domains": {
+    "top1_agreement_pct": 56.0942843185149,
+    "top5_agreement_pct": 77.68075232046898,
+    "evaluated_tokens": 114632
+  },
+  "ood_wikitext": {
+    "wikitext2_test_unpacked_b4_l4_ppl": 1206.97,
+    "wikitext2_test_agreement": {
+      "top1_agreement_pct": 38.1747679531021,
+      "top5_agreement_pct": 58.64374694675134,
+      "evaluated_tokens": 32752
+    }
+  },
+  "unpacked_b4_l4_generations": [
+    {
+      "domain": "general_ai",
+      "prompt": "In computer science and artificial intelligence, large language models are",
+      "unpacked_b4_l4_continuation": "used to process and analyze data. The key is to use the same model for the data, and to use the same model for the data.\n\nThe key is to use the same model for the data, and to use the same model for the data, and to use the same model for the data, and to use"
+    },
+    {
+      "domain": "history",
+      "prompt": "The history of the Roman Empire began when Augustus became the first",
+      "unpacked_b4_l4_continuation": "to the 19th century. The 19th century was a 19th-century, and the 19th century was a 19th century. The 19th century was a 19th century, and the 19th century was a 19th"
+    },
+    {
+      "domain": "chat_explain",
+      "prompt": "<|im_start|>user\nExplain clearly in three short points how photosynthesis works in plants.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "unpacked_b4_l4_continuation": "**Problem:**\n- **Step 1:** The **s**- ****2**- ****3**- ****4**- ****5**- ****6**- ****6**- ****6**- ****7**- ****7**- ****7**"
+    },
+    {
+      "domain": "math_cot",
+      "prompt": "<|im_start|>user\nA train travels 180 km in 3 hours. At the same speed, how far will it travel in 5 hours? Show your steps.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "unpacked_b4_l4_continuation": "To find out how long it will travel in **5 hours**, we can use the **n**- ****2**- ****2**- ****2**- ****2**- ****2**- ****2**- ****2**- ****2**- ****2"
+    },
+    {
+      "domain": "python_code",
+      "prompt": "<|im_start|>user\nWrite a clean Python function `is_palindrome(s: str) -> bool` that checks if a string is a palindrome.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+      "unpacked_b4_l4_continuation": "Here's a simple Python function `is_palindrome(s: str) -> bool` that checks whether a string is a palindrome.\n\n```python\ndef is_palindrome(s: str) -> bool:\n    \"\"\"\n    Check if a string is a palindrome.\n    \n    Args:\n        s (str): The input string to"
+    },
+    {
+      "domain": "ocean_geo",
+      "prompt": "The Pacific Ocean is the largest and deepest of Earth's oceanic divisions, extending from",
+      "unpacked_b4_l4_continuation": "the 19th century to the 20th century. The first and most important part of this is the first and most important part of the world. The second and most important parts of this are the first and most important parts of the world. The second and most important parts of this are the first and"
+    }
+  ],
+  "eval_history": [
+    {
+      "step": 250,
+      "qat_b4_active": false,
+      "tokens_trained": 2048000,
+      "geom_mean_7domain_ppl": 3564.14,
+      "domain_ppls": {
+        "fineweb_edu": 12489.19,
+        "cosmopedia_v2": 10554.72,
+        "magpie_qwen": 3845.18,
+        "smoltalk": 5870.88,
+        "openmath": 476.56,
+        "finemath": 2549.27,
+        "opencode": 2020.93
+      }
+    },
+    {
+      "step": 1000,
+      "qat_b4_active": false,
+      "tokens_trained": 8192000,
+      "geom_mean_7domain_ppl": 332.31,
+      "domain_ppls": {
+        "fineweb_edu": 3060.18,
+        "cosmopedia_v2": 1495.93,
+        "magpie_qwen": 337.26,
+        "smoltalk": 413.52,
+        "openmath": 31.56,
+        "finemath": 398.22,
+        "opencode": 55.78
+      }
+    },
+    {
+      "step": 2000,
+      "qat_b4_active": false,
+      "tokens_trained": 16384000,
+      "geom_mean_7domain_ppl": 68.41,
+      "domain_ppls": {
+        "fineweb_edu": 1056.62,
+        "cosmopedia_v2": 283.97,
+        "magpie_qwen": 52.76,
+        "smoltalk": 65.77,
+        "openmath": 10.58,
+        "finemath": 80.35,
+        "opencode": 7.93
+      }
+    },
+    {
+      "step": 2500,
+      "qat_b4_active": false,
+      "tokens_trained": 20480000,
+      "geom_mean_7domain_ppl": 53.5,
+      "domain_ppls": {
+        "fineweb_edu": 883.41,
+        "cosmopedia_v2": 211.17,
+        "magpie_qwen": 37.06,
+        "smoltalk": 51.95,
+        "openmath": 8.57,
+        "finemath": 65.82,
+        "opencode": 6.19
+      }
+    },
+    {
+      "step": 3000,
+      "qat_b4_active": true,
+      "tokens_trained": 24576000,
+      "geom_mean_7domain_ppl": 46.01,
+      "domain_ppls": {
+        "fineweb_edu": 721.69,
+        "cosmopedia_v2": 177.18,
+        "magpie_qwen": 30.04,
+        "smoltalk": 43.93,
+        "openmath": 8.27,
+        "finemath": 54.66,
+        "opencode": 5.73
+      }
+    }
+  ],
+  "rank0_audit": {
+    "total_numbers_scanned": 549657472,
+    "nan_tensors": 0,
+    "inf_tensors": 0,
+    "zero_std_tensors": 0,
+    "param_l1": 3724594.819,
+    "corrupted": false
+  },
+  "rank1_peak_vram_gib": 8.22540807723999,
+  "rank1_audit": {
+    "total_numbers_scanned": 549657472,
+    "nan_tensors": 0,
+    "inf_tensors": 0,
+    "zero_std_tensors": 0,
+    "param_l1": 3724594.819,
+    "corrupted": false
+  },
+  "dual_gpu_l1_abs_diff": 0.0
+}

@@ -1,0 +1,35 @@
+{
+  "tag": "v8_12k_qat_b4_l4_500st",
+  "file_mb": 37.21,
+  "raw_layer_mb": 36.992,
+  "compression_vs_840mb": 22.71,
+  "pre_qat_7dom_ppl": {
+    "bf16": 16.71,
+    "ptq_b8_l4_65mb": 16.91,
+    "naive_per_row_ptq_b4_l4": 20.2,
+    "group64_ptq_b4_l4": 17.43
+  },
+  "post_500st_unpacked_b4_l4_7dom_ppl": 17.32,
+  "post_500st_unpacked_b4_l4_by_domain": {
+    "fineweb_edu": 192.56,
+    "cosmopedia_v2": 44.05,
+    "magpie_qwen": 9.16,
+    "smoltalk": 15.43,
+    "openmath": 5.12,
+    "finemath": 23.05,
+    "opencode": 3.31
+  },
+  "teacher_agreement_7domains": {
+    "top1_agreement_pct": 65.50439667806546,
+    "top5_agreement_pct": 86.68783585735223,
+    "evaluated_tokens": 114632
+  },
+  "ood_wikitext2_test": {
+    "unpacked_b4_l4_ppl": 310.72,
+    "agreement": {
+      "top1_agreement_pct": 46.89484611626771,
+      "top5_agreement_pct": 70.58194919394235,
+      "evaluated_tokens": 32752
+    }
+  }
+}

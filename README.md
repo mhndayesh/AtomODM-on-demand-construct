@@ -4,10 +4,13 @@
 
 $$W_l = A_l \, L_{b(l)} \, B_l^\top + C_l \, \mathrm{roll}(L_{b(l)}) \, D_l^\top, \qquad A_l = I + \Delta_{A,l}, \; B_l = I + \Delta_{B,l}$$
 
-Applied to **`Qwen/Qwen3-0.6B`** (`28` layers, `840.0 MB` BF16 layer weights → **`K = 4` `INT8` Master Books + `28` `INT4` `Δ`-Lenses = `65.43 MB` bit-packed `PTQ_B8_L4` [`12.88×` smaller]**):
-- **Accuracy (`12,000` steps / `98.30M` tokens across 8 specialized distillation datasets):**
-  - **`16.71` (`BF16`) / `16.91` (`65.43 MB` `PTQ_B8_L4`)** 7-domain geometric-mean perplexity vs Teacher `5.61` (**only `1.2%` quantization gap**; `3.37` `OpenCode`, `5.36` `OpenMath`, `9.39` `Magpie-Qwen`, `15.15` `SmolTalk`).
-  - **`65.92%` Top-1 / `86.91%` Top-5** exact next-token agreement with `Qwen3-0.6B` across `114,632` unseen validation tokens (`151,936`-token vocabulary), plus strong zero-shot OOD generalization on unseen `WikiText-2/103` (`70.02%` Top-5).
+Applied to **`Qwen/Qwen3-0.6B`** (`28` layers, `840.0 MB` BF16 layer weights):
+- **Group-64 `INT4` Master-Book QAT (`QAT_B4_L4`, `37.21 MB` `.pt` file = `22.71×` smaller than `840.0 MB`):**
+  - **`17.32` 7-domain PPL** (`3.31` `OpenCode`, `5.12` `OpenMath`, `9.16` `Magpie-Qwen`, `15.43` `SmolTalk`, `44.05` `Cosmopedia`) and **`65.50%` Top-1 / `86.69%` Top-5** Teacher agreement (`70.58%` zero-shot Top-5 on unseen `WikiText-2`).
+- **`PTQ_B8_L4` (`INT8` Books + `INT4` Lenses, `65.43 MB` `.pt` file = `12.88×` smaller):**
+  - **`16.71` (`BF16`) / `16.91` (`65.43 MB` `PTQ_B8_L4`)** 7-domain PPL vs Teacher `5.61` (`1.2%` quantization gap) and **`65.92%` Top-1 / `86.91%` Top-5** Teacher agreement.
+- **Locked V9.1 Upgrade (`0 MB`-VRAM DeepSeek `Engram` / Qwen4 `PLE` System-RAM Fact Dictionary + Folded SVD MLP Residuals + `QAT_B4_L4`):**
+  - Pairs a **`45.35 MB` raw `INT4` Brain (`18.52×` smaller)** with an **`8.50 MB` `INT4` System-RAM N-Gram Table (`0 bytes` permanent GPU VRAM**: `-27.39%` canonical tokenizer compression + `8`-head collision-canceling prime hashes + $\bar{q}_t^\top \bar{k}_t$ dot-product collision gate + Layer-2 causal `Conv1D`), accelerating Step-2,000 convergence by **`-20.9%` (`86.45 → 68.41` PPL)** and beating unquantized `BF16` V8 by Step 3,000 (`44.62` vs `44.99` `BF16`; `5.73` `OpenCode` & `8.27` `OpenMath` already in `4-bit`).
 - **Throughput (Dual AMD Radeon RX 9070 XT, Windows ROCm 10.0):**
   - **Distillation Training:** **`8,841 tok/s` steady / `8,706 tok/s` overall** (including `176` HIP-Graphed `B = 16` On-Policy rollouts) at `7.32–8.11 GiB` VRAM per GPU (`3.49e-10` cross-GPU FP32 parameter diff across `659.6M` audited numbers).
   - **ROCm HIP-Graph Generation (`MonarchHipGraphGenerator`):** **`92.2×` speedup** over HuggingFace `.generate()` (`64/64` exact greedy token parity): **`230.7 tok/s` (`B=1`)**, **`2,467.2 tok/s/GPU` (`B=16`)**, and **`4,779.5 tok/s` on 1 GPU / `9,558.9 tok/s` across 2 GPUs (`B=64`)** at `7.71 GiB` VRAM.
@@ -16,6 +19,7 @@ Applied to **`Qwen/Qwen3-0.6B`** (`28` layers, `840.0 MB` BF16 layer weights →
 
 ## Repository Structure (Latest Optimized Production Stack)
 
+- **[`odm_v9_1_deepseek_engram.py`](odm_v9_1_deepseek_engram.py)**, **[`odm_v9_engram_asym_qat.py`](odm_v9_engram_asym_qat.py)**, & **[`run_v9_experiments.py`](run_v9_experiments.py)** — **LOCKED FINAL V9.1 ARCHITECTURE & GROUP-64 `INT4` QAT STACK**: `K = 4` Master Books + wider `16×16`/`32×32` MLP Lenses + Folded SVD MLP Fact Residuals (`0` extra GEMMs) + `0 MB`-VRAM Collision-Immune System-RAM Engram (Tokenizer Canonicalizer + `8`-Head Prime Hashes + $\bar{q}_t^\top \bar{k}_t$ Dot-Product Collision Gate + Layer-2 `Conv1D`) + bit-exact Group-64 `INT4` Straight-Through QAT (`37.21 MB` [`22.71×`] on V8; `45.35 MB` Brain + `8.50 MB` RAM Engram on V9.1) + `V9_1HipGraphGenerator`.
 - **[`odm_monarch_core.py`](odm_monarch_core.py)** — Core `I + Δ` Multi-Book Monarch bank (`SafeFastMonarchBank`), activation-covariance & `Stage-1B` spectral warm-start, 3-tier `Disk → <=40 GB int32 RAM → Pinned → GPU` data streamers, `FP32` & **`65.43 MB` bit-packed `PTQ_B8_L4`** (`INT8` books + `2×INT4`-per-`uint8` lenses + `BF16` scales) checkpoint exporters/loaders, and Teacher agreement / inner-book telemetry helpers.
 - **[`pilot_v7_fused_dual.py`](pilot_v7_fused_dual.py)** — Optimized **Fused-Slab (`QKV` + `GateUp`) + `14×` Shape-Bundled Async Backward + C++ Fused AdamW + Isolated-Process Zero-P2P Shared-RAM Exact-DDP Dual-GPU Engine** (`V7BundledAsyncEngine`) with `659.6M`-number numerical integrity verification.
 - **[`fast_monarch_gen.py`](fast_monarch_gen.py)** — **`92.2×` ROCm HIP-Graph Concurrent Generator (`MonarchHipGraphGenerator`)** + single-kernel C++ `F.rms_norm` & native GQA `enable_gqa=True` SDPA patchers.

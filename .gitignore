@@ -37,6 +37,7 @@ api_keys/
 tmp/
 scratch_tmp/
 local_archive/
+PAPER_DRAFT.md
 
 # OS / Editor
 .DS_Store

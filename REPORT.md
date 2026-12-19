@@ -335,3 +335,23 @@ All scripts are in `C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark\`:
 - [bench_ood_and_quant.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/bench_ood_and_quant.py) — 12L scale-up + Pipeline A vs. Pipeline B quantization order test.
 - [stress_test_monarch.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/stress_test_monarch.py) — 12L autoregressive stateful interpreter stress test + INT4→BF16 + Zero-Materialization verification.
 
+
+---
+
+## 11. V9 & V9.1 Breakthroughs: `37.21 MB` (`22.71×`) Group-64 `INT4` QAT & `0`-VRAM DeepSeek/Qwen4-Style System-RAM Engram
+
+*Scripts:* [odm_v9_engram_asym_qat.py](odm_v9_engram_asym_qat.py), [odm_v9_1_deepseek_engram.py](odm_v9_1_deepseek_engram.py), [run_v9_experiments.py](run_v9_experiments.py) | *Working Paper:* [PAPER_DRAFT.md](PAPER_DRAFT.md)
+
+### 11.1 Group-64 `INT4` Master-Book QAT (`QAT_B4_L4`) on Full 12k V8 Model (`65.43 MB` → `37.21 MB`, `22.71×` Smaller!)
+- **Pre-QAT 7-Domain PPL (`Step 12,000` V8):** `16.71` (`BF16`) | `16.91` (`65.43 MB` `PTQ_B8_L4`) | `20.20` (Naive Per-Row `INT4` Books) | **`17.43` (Group-64 `INT4` Books before QAT)**.
+- **Post-500-Step Dual-GPU `QAT_B4_L4` (`37.21 MB` `.pt` file on disk, `36.99 MB` raw = `22.71×` smaller than `840.0 MB`):**
+  - **Disk-Unpacked 7-Domain PPL:** **`17.32`** (`OpenCode: 3.31`, `OpenMath: 5.12`, `Magpie-Qwen: 9.16`, `SmolTalk: 15.43`, `FineMath: 23.05`, `Cosmopedia: 44.05`, `FineWeb-Edu: 192.56`).
+  - **Next-Token Teacher Agreement (`151,936` vocab):** **`65.50%` Top-1 / `86.69%` Top-5** on 7 domains (`46.89%` Top-1 / **`70.58%` Top-5** zero-shot on `WikiText-2 Test`).
+
+### 11.2 Brain–Fact Decoupling: V8 vs. V9 vs. V9.1 (`DeepSeek Engram` / `Qwen4 PLE` Collision-Immune System-RAM Table)
+
+| Model (`3,000` Steps = `24.58M` Tokens, `2× RX 9070 XT`) | `INT4` Brain Raw MB | System-RAM Engram (`VRAM = 0 MB`) | Step `2,000` PPL | Step `3,000` `BF16` PPL | **Step `3,000` Unpacked `INT4` PPL** | `OpenCode` / `OpenMath` (`INT4` @ 3k) | Step-3k `INT4` Top-1 / Top-5 Match |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **V8 Uniform (`K=4, b=8`, No Engram)** | `36.99 MB` | None | `86.45` | `44.99` *(high-LR)* | *(no QAT @ 3k)* | `6.26 / 8.39` *(BF16)* | — |
+| **V9 (`K_attn=2` + SVD Fact-LoRA + 2-Head RAM Engram)** | `38.98 MB` | `8.50 MB` (`INT4`) | `68.77` | `58.16` | `53.25` | `5.85 / 8.44` | `55.40% / 76.58%` |
+| **V9.1 (`K_attn=4` + SVD Fact-LoRA + 8-Head Canonical Collision-Gated PLE RAM Engram @ Layer 2)** | **`45.35 MB` (`18.52×`)** | **`8.50 MB` (`INT4`)** | **`68.41` (`-20.9%`)** | **`44.62` (beats V8!)** | **`46.00` (`-13.6%` vs V9)** | **`5.73 / 8.27` (beats V8 BF16!)** | **`56.09% / 77.68%`** |

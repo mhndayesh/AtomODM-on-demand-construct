@@ -65,3 +65,23 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_m
      - **HIP-Graph `B = 1`:** **`230.7 tok/s`** (`4.33 ms/tok`, **`4.5×`**)
      - **HIP-Graph `B = 16`:** **`2,467.2 tok/s` 1-GPU / `4,934.5 tok/s` 2-GPU** (`6.48 ms/step`, **`47.6×`**)
      - **HIP-Graph `B = 64`:** **`4,779.5 tok/s` 1-GPU / `9,558.9 tok/s` 2-GPU** (`13.39 ms/step`, **`92.2×`**)
+
+---
+
+## 5. Locked ODM V9.1 Architecture, System-RAM Engram, Group-64 `INT4` QAT & `>=2B` Pure-`BF16` Scaling Recipe
+
+1. **ODM V9.1 Backbone Allocation (`odm_v9_1_deepseek_engram.py`, `odm_v9_engram_asym_qat.py`):**
+   - **Never cut Attention below `K_attn = 4` Master Books** (`K_attn = 2` drops Stage-1B cosine `0.182 → 0.146` and hurts PPL `+61%` while saving `< 2 MB` at `INT4`).
+   - Keep **`K_attn = 4, b_attn = 8`** on Attention (`q`, `k+v`, `o`) and **`K_mlp = 4, b_gu = 16, b_down = 32`** + **Folded SVD MLP Fact Residuals (`r_gu = 16, r_down = 32`, initialized from `SVD(W_teacher - W_monarch)` and folded via `baddbmm_` into `slabs_W` = `0` extra runtime GEMMs)**.
+2. **Collision-Immune `0 MB`-VRAM System-RAM Engram (`DeepSeek Engram` / `Qwen4 PLE` Design):**
+   - Keep the entire N-gram fact table (`262,144 × 64` or larger) in **OS Shared System RAM (`0` permanent GPU VRAM bytes)**, streaming only deduplicated batch rows (`<= 2 MB`) over pinned PCIe DMA and updating only touched rows via sparse System-RAM AdamW.
+   - Always enable all 4 collision-immunity primitives:
+     1. **Surjective Tokenizer Canonicalization** $x'_t = \mathcal{P}(x_t)$ (NFKC + strip + casefold → `-27.39%` Qwen3 vocab collision reduction).
+     2. **`K = 8` Disjoint Prime Hashes** (`4` Bigram + `4` Trigram sub-tables summed by `1/sqrt(4)`).
+     3. **Key–Query Dot-Product Collision Gate** $\alpha_{t,m} = \sigma((\bar{q}_{t,m}^\top \bar{k}_{t,m} / \sqrt{32})\tau_m + b_m)$ across `16` head groups.
+     4. **Causal Width-4 Depthwise `Conv1D` + Early Layer-2 Injection** (`Layers [2, 9, 16, 23]`).
+3. **Bit-Exact Group-64 `INT4` Straight-Through QAT (`QAT_B4_L4`, `~18.5×–29×` Layer Compression):**
+   - Partition every Master Book, Lens, Fact Residual, and Engram row into `[-1, 64]` blocks with `bfloat16` scales (`fake_quant_int4_g64_inplace_or_out` == `pack_int4_g64_tensor` with `0.00000000` float error). Activate live STE QAT for the final `~10–17%` low-LR steps (`65.43 MB → 37.21 MB` [`22.71×` smaller] on V8 with `86.69%` Top-5 Teacher match).
+4. **Pure-`BF16` + Kahan-Compensated Master Weights for `2B–8B` Models (`No Full-FP32 Model Copies`):**
+   - Load both Teacher and Student directly in `dtype=torch.bfloat16` (never instantiate `float32` full models for `>= 1.7B`).
+   - Replace `FP32` master weights (`12–16 bytes/param`) with **`BF16` master weights + `BF16` Kahan compensation residual (`c_p`) + `BF16` AdamW moments (`8 bytes/param` total, `0` sub-ULP underflow)**, and use **Rolling Book-Group Slabs** (materializing only `1` Book Group = `N/4` layers at a time) when `N * p_layer > 3 GB` (`3B–8B` models).
