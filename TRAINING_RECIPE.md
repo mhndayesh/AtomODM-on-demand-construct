@@ -85,3 +85,30 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_m
 4. **Pure-`BF16` + Kahan-Compensated Master Weights for `2B–8B` Models (`No Full-FP32 Model Copies`):**
    - Load both Teacher and Student directly in `dtype=torch.bfloat16` (never instantiate `float32` full models for `>= 1.7B`).
    - Replace `FP32` master weights (`12–16 bytes/param`) with **`BF16` master weights + `BF16` Kahan compensation residual (`c_p`) + `BF16` AdamW moments (`8 bytes/param` total, `0` sub-ULP underflow)**, and use **Rolling Book-Group Slabs** (materializing only `1` Book Group = `N/4` layers at a time) when `N * p_layer > 3 GB` (`3B–8B` models).
+
+---
+
+## 6. Scaling to `12B` (`google/gemma-4-12B-it-qat-w4a16-ct`): 2-GPU Whole-Layer Split Wave-1F1B, Fused `F.rms_norm`, `96` ROCm HIP Graphs & GPU `INT4` QAT
+
+*Scripts:* [distill_gemma4_12b.py](distill_gemma4_12b.py), [odm_gemma4_12b_v9_1.py](odm_gemma4_12b_v9_1.py), [gemma4_12b_data_prep.py](gemma4_12b_data_prep.py)
+
+1. **Exact Disjoint Whole-Layer Split (`0` Tensor Parallelism, `0` P2P, `0.00000000` Split Diff):**
+   - Split strictly by **whole layers** at the natural Master-Book boundary `Layer 23 | 24` (`config.text_config.num_kv_shared_layers == 0`):
+     - **GPU 0 (`HIP_VISIBLE_DEVICES=0`):** Layers `0..23` (`24` intact QAT Teacher layers + `Books 0..1`, `Lenses/SVD 0..23`, PLE Gates `[2, 14]`, Quartiles `[11, 23]`).
+     - **GPU 1 (`HIP_VISIBLE_DEVICES=1`):** Layers `24..47` (`24` intact QAT Teacher layers + `Books 2..3`, `Lenses/SVD 24..47`, PLE Gates `[26, 38]`, Quartiles `[35, 47]`, Softcap-30 `262k` Union-KL).
+   - Connect the two isolated single-GPU processes over an `8`-slot CPU `multiprocessing.shared_memory` activation/gradient ring (`720 MB` ring + `1,048,576`-slot `0`-VRAM System-RAM Engram = `1.59 GiB` shared RAM) with `timeBeginPeriod(1)` + `4,000`-iter spin-wait handoffs and pinned `pin_a`/`pin_b` DMA buffers.
+   - **Never** use `torch.cuda.set_per_process_memory_fraction` alone to avoid WDDM paging when both cards run simultaneously: keep active reserved VRAM **`<= 10.8 GiB` per GPU** (`mb=2, L=1024` runs at `9.91 / 10.40 GiB` GPU 0, `9.23 / 10.21 GiB` GPU 1; `mb=2, L=1536` hits `12.16 GiB` and triggers WDDM paging collapse `252 → 92 tok/s`).
+2. **Layer-Outer `Wave-K=2` Bundling + V7 Top-Layer Turnaround Reuse + Stage-1 Drain D2H Overlap:**
+   - Because weights are frozen across `grad_accum` microbatches, open each layer **once** for a `K=2` microbatch pair (`4,096` tok/wave) — unpacking Teacher Group-32 `INT4` **once**, constructing Student `W_arena` (`461.25 MB` BF16) **once**, reusing top layer `L23`/`L47` at `0.00 ms` on backward turnaround, accumulating `dW` in-place via `addmm_(beta=1.0)`, and calling `finish_single_layer_backward` **once**.
+   - Stage 1 finishes its last wave `~2.0s` before Stage 0 drains: call `prepare_stage_grads_d2h()` + `merge_engram_micro_grads()` immediately to hide Stage 1's `178 ms` D2H DMA and Engram merge inside Stage 0's drain window.
+   - Keep `max_sparse_rows = 262_144` in `DeepSeekSystemRamEngram` to handle `ga >= 8` (`16,384–24,576` tok/step) without assertion overflows, and run `gc.collect(); torch.cuda.empty_cache()` at the end of every `eval_2stage_gemma4` call so cached `lm_head` blocks never push Display GPU 1 into WDDM paging (`10.70 → 11.21 GiB` caused a `3.8×` slowdown before this fix).
+3. **C++ Fused `F.rms_norm` Under `autocast(enabled=False)` (`674` Modules):**
+   - `Gemma-4-12B` has `7` RMSNorms/layer (`input`, `post_attn`, `pre_ffn`, `post_ffn`, `q_norm`, `k_norm`, `v_norm` = `337` Teacher + `337` Student).
+   - **Critical AMP Trap:** `F.rms_norm` is on PyTorch's automatic FP32-promotion list inside `torch.amp.autocast("cuda", dtype=torch.bfloat16)` — leaving it unwrapped silently promotes `h_23` to `float32` and breaks `0.00000000` stage-split parity (`diff = 1.14`). Always wrap `F.rms_norm` inside `with torch.amp.autocast("cuda", enabled=False):`.
+4. **Single-Call ROCm HIP Graphs (`torch.cuda.CUDAGraph`) & GPU-Accelerated Group-64 `INT4` QAT:**
+   - Capture all `24` owned `construct_single_layer` and `24` owned `finish_single_layer_backward` sequences per GPU into `torch.cuda.CUDAGraph`s sharing one `graph_pool_handle()` (`48` graphs/GPU = `2.00 MiB` total pool VRAM, `3.0s` capture, **`0.00000000` diff vs Eager**).
+   - Stream `cpu_master_fp32` in `128 MB` pinned chunks through reusable `ws_1` (`0` extra VRAM) for GPU Group-64 `INT4` fake-quantization (`53 ms` compute vs `421–2,500 ms` CPU) and align `export_bitpacked` / `merge_two_stages_and_export_b4_l4` onto the identical ROCm kernel (`pack_int4_g64_tensor_rocm_exact`) for **`0.00000000` live-QAT → disk `.pt` → unpack parity**.
+5. **Measured Production Performance (`Dual RX 9070 XT`, `12` OpenMP threads/worker, `35.8 GiB` worker RAM `<= 40 GiB`):**
+   - `ga=6` (`12,288` tok/step): `483.9 tok/s` end-to-end (`25.4s`/step), `709.8 tok/s` steady wave.
+   - `ga=8` (`16,384` tok/step): **`525.8 tok/s`** end-to-end (`31.2s`/step), **`709.8 tok/s` steady wave**.
+   - `ga=12` (`24,576` tok/step, live `full_2gpu_v9_1_25m`): **`568.3 tok/s`** end-to-end (`43.3s`/step), **`~710 tok/s` steady wave** (`9.91 / 9.23 GiB` VRAM).

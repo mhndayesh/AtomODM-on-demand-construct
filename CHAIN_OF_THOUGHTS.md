@@ -264,3 +264,17 @@
   - **Result (`3,000` Steps = `24.58M` Tokens, `45.35 MB` raw `INT4` Brain [`18.52×` smaller] + `8.50 MB` `INT4` System-RAM Engram):**
     - **Step `2,000`:** **`68.41` PPL (`-20.9%` lower than V8's `86.45`**, `-36.3%` on `Cosmopedia` `284.0` vs `446.1`, `-28.3%` on `Magpie` `52.8` vs `73.6`)!
     - **Step `3,000`:** **`44.62` `BF16` PPL (beats V8's unquantized `44.99`!)** and **`46.00` disk-unpacked `INT4` PPL (`-13.6%` better than V9's `53.25` across ALL 7 domains + `-11.2%` on OOD `WikiText-2`, `77.68%` Top-5 / `56.09%` Top-1 Teacher match, and `4-bit` V9.1 ALREADY beats `BF16` V8 on `OpenCode` `5.73`, `OpenMath` `8.27`, and `FineMath` `54.65`!)**.
+
+---
+
+## 11. Scaling `20×` Larger to `Gemma-4-12B`: Whole-Layer Split, Bottleneck Profiling, Wave-1F1B & ROCm HIP Graphs
+
+- **Initial Dead Branch — Packing `12B Teacher + 12B Student` onto 1 GPU:** Hit `12.78/13.33 GiB`, triggering Windows WDDM PCIe paging and OOM at Step 4.
+  - *Pivot:* **2-GPU Whole-Layer Split at `Layer 23 | 24`** (`num_kv_shared_layers == 0`, 100% disjoint Master Books `0..1` vs `2..3`, `0` tensor parallelism, `0` P2P) dropped base VRAM to `7.49 GiB`/GPU with `0.00000000` split error.
+- **Bottleneck Profiling (`mb=2, L=1024`, `329.3 tok/s` baseline):** CUDA event profiling revealed `8×` redundant Student layer construction (`4` fwd + `4` bwd recompute), `4×` redundant Monarch backward, `4×` redundant Teacher INT4 unpack, a `3.28s` 2-slot pipeline stall, and CPU `INT4` QAT contention (`421–2,500 ms` vs `53 ms` GPU).
+  - *Fixes:* Layer-outer `Wave-K=2` bundling + V7 top-layer turnaround reuse (`0.00 ms` on `L23/L47`) + `8`-slot shared-RAM ring + Stage-1 drain D2H overlap + GPU `INT4` QAT (`pack_int4_g64_tensor_rocm_exact` for `0.00000000` parity) lifted speed **`329.3 → 485.7 tok/s`** (`631.2 tok/s` steady wave).
+- **Windows WDDM Post-Eval Paging Trap Caught During 32-Step Pilot:** Steps 1–16 ran at `482–484 tok/s`, then Step-16 `eval` left `+0.51 GiB` cached `lm_head` blocks on Display GPU 1 (`10.70 → 11.21 GiB` reserved), dropping Steps 17–32 to `129 tok/s`.
+  - *Fix:* Switched `eval_2stage_gemma4` agreement checks to zero-alloc `fused_top64_and_lse(k=5)` + `gc.collect(); torch.cuda.empty_cache()` after every eval.
+- **C++ Fused `F.rms_norm` AMP Trap & `96` ROCm HIP Graphs:**
+  - Wrapping `F.rms_norm` inside `with torch.amp.autocast("cuda", enabled=False):` was essential because PyTorch AMP silently promotes `F.rms_norm` outputs to `float32` (`stage_split_diff: 1.14 → 0.00000000`).
+  - Capturing all `48` owned construct/Monarch-backward sequences per GPU into `torch.cuda.CUDAGraph`s (`2.00 MiB` shared pool, `0.00000000` diff vs Eager) boosted throughput to **`525.8 tok/s` (`ga=8`) / `568.3 tok/s` live (`ga=12`, `~710 tok/s` steady wave = `8.52T param-tok/s`)** at **`9.91 / 9.23 GiB` VRAM** (`Wave-K=3` serialized to 1 in-flight wave at `323.3 tok/s` and was rejected).

@@ -355,3 +355,25 @@ All scripts are in `C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark\`:
 | **V8 Uniform (`K=4, b=8`, No Engram)** | `36.99 MB` | None | `86.45` | `44.99` *(high-LR)* | *(no QAT @ 3k)* | `6.26 / 8.39` *(BF16)* | — |
 | **V9 (`K_attn=2` + SVD Fact-LoRA + 2-Head RAM Engram)** | `38.98 MB` | `8.50 MB` (`INT4`) | `68.77` | `58.16` | `53.25` | `5.85 / 8.44` | `55.40% / 76.58%` |
 | **V9.1 (`K_attn=4` + SVD Fact-LoRA + 8-Head Canonical Collision-Gated PLE RAM Engram @ Layer 2)** | **`45.35 MB` (`18.52×`)** | **`8.50 MB` (`INT4`)** | **`68.41` (`-20.9%`)** | **`44.62` (beats V8!)** | **`46.00` (`-13.6%` vs V9)** | **`5.73 / 8.27` (beats V8 BF16!)** | **`56.09% / 77.68%`** |
+
+---
+
+## 12. Scaling `20×` Larger to `google/gemma-4-12B-it` (`620.42 MB` `INT4` = `33.51×` Smaller + `34.0 MB` `0`-VRAM Engram)
+
+*Scripts:* [distill_gemma4_12b.py](distill_gemma4_12b.py), [odm_gemma4_12b_v9_1.py](odm_gemma4_12b_v9_1.py), [gemma4_12b_data_prep.py](gemma4_12b_data_prep.py) | *Audit & Telemetry:* [gemma4_12b_smoke_audit.json](gemma4_12b_smoke_audit.json), [gemma4_12b_tuning_grid.json](gemma4_12b_tuning_grid.json), [gemma4_12b_result_pilot_2gpu_v9_1.json](gemma4_12b_result_pilot_2gpu_v9_1.json)
+
+### 12.1 Architecture, Corpus & Compressed Footprint
+- **Teacher:** `google/gemma-4-12B-it-qat-w4a16-ct` (`48` layers, `d = 3,840`, `d_ff = 15,360`, `262,144` vocab with Softcap-30 logits, `40` sliding + `8` global tied-`V=K` layers, `20,791.5 MB` `BF16` layer weights; loaded in `5.58s` at `6.928 GiB`, `WikiText-2` OOD PPL = `37.255`).
+- **2-GPU Whole-Layer Split (`0` Tensor Parallelism, `0` P2P):** Disjoint split at `Layer 23 | 24` (`GPU 0: L0..23 Books 0..1` | `GPU 1: L24..47 Books 2..3`), connected via an `8`-slot shared-RAM ring (`720 MB`) + `1,048,576`-slot `0`-VRAM System-RAM Engram (`1.59 GiB` total SHM).
+- **12-Domain Corpus:** `143,708,160` training tokens + `245,760` held-out 10-domain val tokens + `65,536` `WikiText-2` OOD tokens; canonical token map `262,144 → 192,308` (`-26.64%` collision reduction).
+- **Bit-Packed Group-64 `INT4` Artifact:** **`620.42 MB` raw `INT4` Brain (`33.51×` smaller than `20,791.5 MB` `BF16`; `656.81 MB` `.pt` file incl. `36.25 MB` `BF16` norms/gates)** + **`34.0 MB` `INT4` System-RAM Engram**.
+
+### 12.2 2-GPU Tuning Progression & 7-Invariant No-Corruption Audit
+- **Speed Progression (`Dual RX 9070 XT`, Windows ROCm 10.0):**
+  - Initial 2-GPU 1F1B (`mb=1, ga=2`): `145.5 tok/s` (`9.06 / 8.72 GiB`)
+  - Zero-Paging Batch Sweet Spot (`mb=2, ga=4`): `329.3 tok/s` (`10.28 / 9.55 GiB`)
+  - `Wave-K=2` + `8`-Slot Ring + Drain Overlap (`ga=8`): `485.7 tok/s` (`631.2 tok/s` steady wave)
+  - **`+ 674` Fused `F.rms_norm` + `96` ROCm HIP Graphs (`ga=8`):** **`525.8 tok/s` end-to-end / `709.8 tok/s` steady wave** (`9.91 / 9.23 GiB` VRAM, `2.00 MiB` graph pool)
+  - **Live `1,000`-Step Run (`ga=12`, `full_2gpu_v9_1_25m`):** **`568.3 tok/s` end-to-end (`24,576` tok/step, `43.3s`/step)**
+- **7/7 Invariants Passed (`gemma4_12b_smoke_audit.json`):** `0.00000000` 2-stage split diff, `328/328` HIP-Graphed matrices (`max_err = 0.00195312`), `60/60` grad cosines (`min_cos = 0.999422`), `0.00000000` HIP-Graph vs. Eager backward diff, `0.00000000` `INT4` QAT → disk → unpack round-trip error, and **`1,310,689,024` numbers scanned → `NaN=0, Inf=0, zero_std=0, corrupted=False`**.
+- **32-Step (`524K`-Token) Pilot (`gemma4_12b_result_pilot_2gpu_v9_1.json`):** Loss dropped `46.819 → 10.675` (`BF16`) / `11.035` (`QAT=1`), `qCos = {L11: 0.343, L23: 0.965, L35: 0.745, L47: 0.650}`, **`0.00%` disk-unpacked `INT4` drop** (`10-Dom PPL: 160,861.09 → 160,777.88`, `Top-1 = 4.36%`, `Top-5 = 12.27%` over `262,144` words).
