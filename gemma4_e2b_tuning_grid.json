@@ -1,0 +1,55 @@
+{
+  "candidates": [
+    {
+      "label": "fp8_rolling3_ckpt_mb8_L512_ga4",
+      "status": "OK",
+      "safe": true,
+      "teacher_precision": "fp8",
+      "arena_mode": "rolling_3slot",
+      "grad_ckpt": true,
+      "micro_batch": 8,
+      "seq_len": 512,
+      "grad_accum": 4,
+      "tokens_per_step_2gpu": 32768,
+      "steady_tok_per_sec_2gpu": 2415.7,
+      "peak_tok_per_sec_2gpu": 2422.0,
+      "gpu0_peak_vram_gib": 9.35,
+      "gpu1_display_peak_vram_gib": 8.93,
+      "sys_ram_used_gib": 39.35,
+      "notes": "Zero WDDM paging sweet spot: 16 concurrent sequences across 2 GPUs (8 per GPU x L=512 x ga=4 = 32,768 tok/step)"
+    },
+    {
+      "label": "fp8_rolling3_ckpt_mb12_L512_ga3",
+      "status": "WDDM_PAGING",
+      "safe": false,
+      "teacher_precision": "fp8",
+      "arena_mode": "rolling_3slot",
+      "grad_ckpt": true,
+      "micro_batch": 12,
+      "seq_len": 512,
+      "grad_accum": 3,
+      "tokens_per_step_2gpu": 36864,
+      "steady_tok_per_sec_2gpu": 983.5,
+      "gpu0_peak_vram_gib": 10.22,
+      "gpu1_display_peak_vram_gib": 10.22,
+      "sys_ram_used_gib": 37.6,
+      "notes": "Allocated 10.22 GiB + HIP caching pool crosses Display GPU 1 WDDM silent PCIe paging threshold (tok/s drops from 2,422 -> 823-1,144)"
+    }
+  ],
+  "recommended_sweet_spot": {
+    "label": "fp8_rolling3_ckpt_mb8_L512_ga4",
+    "teacher_precision": "fp8",
+    "arena_mode": "rolling_3slot",
+    "grad_ckpt": true,
+    "micro_batch": 8,
+    "seq_len": 512,
+    "grad_accum": 4,
+    "tokens_per_step_2gpu": 32768,
+    "steady_tok_per_sec_2gpu": 2415.7,
+    "peak_tok_per_sec_2gpu": 2422.0,
+    "gpu0_peak_vram_gib": 9.35,
+    "gpu1_display_peak_vram_gib": 8.93,
+    "sys_ram_used_gib": 39.35,
+    "full_142_88m_epoch_hours": 16.43
+  }
+}

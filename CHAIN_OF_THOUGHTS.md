@@ -278,3 +278,14 @@
 - **C++ Fused `F.rms_norm` AMP Trap & `96` ROCm HIP Graphs:**
   - Wrapping `F.rms_norm` inside `with torch.amp.autocast("cuda", enabled=False):` was essential because PyTorch AMP silently promotes `F.rms_norm` outputs to `float32` (`stage_split_diff: 1.14 → 0.00000000`).
   - Capturing all `48` owned construct/Monarch-backward sequences per GPU into `torch.cuda.CUDAGraph`s (`2.00 MiB` shared pool, `0.00000000` diff vs Eager) boosted throughput to **`525.8 tok/s` (`ga=8`) / `568.3 tok/s` live (`ga=12`, `~710 tok/s` steady wave = `8.52T param-tok/s`)** at **`9.91 / 9.23 GiB` VRAM** (`Wave-K=3` serialized to 1 in-flight wave at `323.3 tok/s` and was rejected).
+
+
+---
+
+## 12. V11 NVIDIA Colab Port & V12 `Gemma-4-E2B` Native RDNA4 `FP8` + `rolling_3slot` Max-Concurrency Stack (`2,415.7 tok/s`)
+
+- **V11 (`colab_nvidia/`):** Built a standalone NVIDIA CUDA (`G4 96GB / A100 / L4`) port of `Gemma-4-12B` with `scaled_1b` / `scaled_1.7b` Student presets, GPU fused optimizers, and `RLIMIT_AS` RAM cap.
+- **V12 (`odm_gemma4_e2b.py`, `distill_gemma4_e2b.py`):** Pivoted local Dual RX 9070 XT training to **`google/gemma-4-E2B-it`** (`35` layers → **`381.82 MB` Group-64 `INT4` `.pt`, `21.12×` smaller** than `8,060.24 MB` non-vocab Teacher) so both GPUs run 100% Zero-P2P Exact-DDP (`0 ms` pipeline bubble) under a `45.0 GiB` Win32 Job-Object RAM cap:
+  - Dropped `4.375 GiB` unigram PLE from the Student (`0`-VRAM `2.19 GiB` Shared-RAM `INT8` table for the Teacher), kept built-in Context-PLE (`20.92 MB` `INT4`), and protected all `15` Zone-1 `1-KV-head` `(k_proj, v_proj)` including KV-sharing sources `L13` & `L14` (`7.17 MB` `INT4`).
+  - Eliminated the `5,987 ms` ROCm masked-SDPA backward bottleneck by aligning `L = 512 == sliding_window` (`100%` mask-free `is_causal=True` Flash/SDPA), paired Per-Channel RDNA4 `FP8` Teacher (`209.7 TFLOPS`, `2.335 GiB`) with `rolling_3slot` (`[prev, curr, next]`) async prefetch + `70` HIP Graphs + monotonic raw-`BF16` `262k` `topk` + sharded C++ `AdamW(fused=True)`, lifting Dual-GPU speed **`467 → 2,415.7 tok/s` steady (`2,422 tok/s` peak, `5.19×`)** at `9.35 / 8.93 GiB` VRAM and `39.35 GiB` RAM with **`0.0` cross-GPU drift** across `752,491,776` numbers.
+  - Catalogue of every bug, bottleneck, and fix from `V1` through `V12` recorded in [ISSUES_AND_FIXES_V1_TO_V12.md](ISSUES_AND_FIXES_V1_TO_V12.md).

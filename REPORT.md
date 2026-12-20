@@ -377,3 +377,15 @@ All scripts are in `C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark\`:
   - **Live `1,000`-Step Run (`ga=12`, `full_2gpu_v9_1_25m`):** **`568.3 tok/s` end-to-end (`24,576` tok/step, `43.3s`/step)**
 - **7/7 Invariants Passed (`gemma4_12b_smoke_audit.json`):** `0.00000000` 2-stage split diff, `328/328` HIP-Graphed matrices (`max_err = 0.00195312`), `60/60` grad cosines (`min_cos = 0.999422`), `0.00000000` HIP-Graph vs. Eager backward diff, `0.00000000` `INT4` QAT → disk → unpack round-trip error, and **`1,310,689,024` numbers scanned → `NaN=0, Inf=0, zero_std=0, corrupted=False`**.
 - **32-Step (`524K`-Token) Pilot (`gemma4_12b_result_pilot_2gpu_v9_1.json`):** Loss dropped `46.819 → 10.675` (`BF16`) / `11.035` (`QAT=1`), `qCos = {L11: 0.343, L23: 0.965, L35: 0.745, L47: 0.650}`, **`0.00%` disk-unpacked `INT4` drop** (`10-Dom PPL: 160,861.09 → 160,777.88`, `Top-1 = 4.36%`, `Top-5 = 12.27%` over `262,144` words).
+
+
+---
+
+## 13. V11 & V12 Breakthroughs: NVIDIA Colab (`G4 / A100 / L4`) Port & `google/gemma-4-E2B-it` (`381.82 MB` `INT4`, `21.12×` Smaller, `2,415.7 tok/s` Dual-GPU)
+
+*Scripts:* [odm_gemma4_e2b.py](odm_gemma4_e2b.py), [distill_gemma4_e2b.py](distill_gemma4_e2b.py), [colab_nvidia/](colab_nvidia/) | *Audit & Ledger:* [gemma4_e2b_smoke_audit.json](gemma4_e2b_smoke_audit.json), [gemma4_e2b_tuning_grid.json](gemma4_e2b_tuning_grid.json), [ISSUES_AND_FIXES_V1_TO_V12.md](ISSUES_AND_FIXES_V1_TO_V12.md)
+
+- **V11 Standalone NVIDIA CUDA Port (`colab_nvidia/`):** Ported the `Gemma-4-12B` ODM trainer to single-GPU NVIDIA `RTX Pro 6000 Blackwell (G4 96 GB)`, `A100 (40/80 GB)`, and `L4 (24 GB)` with native CUDA Graphs, `scaled_1b` (`1,028.78 MB` `INT4`) and `scaled_1.7b` (`1,729.06 MB` `INT4`) Student presets, GPU fused AdamW / `PagedAdamW8bit`, and Linux `RLIMIT_AS` RAM enforcement.
+- **V12 Latest Local Production Stack (`google/gemma-4-E2B-it` → `381.82 MB` Group-64 `INT4` `.pt`, `21.12×` smaller than `8,060.24 MB` non-vocab Teacher):**
+  - **7/7 Smoke & Numerical Invariant Audit (`gemma4_e2b_smoke_audit.json`):** `0` spurious thought tags (`206,488` stripped), `0.995225` RDNA4 Per-Channel `FP8`-vs-`BF16` Teacher cosine (`2.335 GiB` VRAM), `0.0` `cached_35`-vs-`rolling_3slot` diff across `70` ROCm HIP Graphs, `0.999992` / `0.999984` `L13`/`L14` KV-sharing checkpointed grad cosines, `0.999929` KV-cached decode cosine, `0.0` `INT4` round-trip diff, and **`0.0` (`0.00e+00`) cross-GPU drift across all `752,491,776` Student numbers**.
+  - **Locked Dual-GPU Speed (`gemma4_e2b_tuning_grid.json`):** **`2,415.7 tok/s` steady (`2,422 tok/s` peak — `5.19×` speedup over `467 tok/s` initial baseline)** at `mb = 8, L = 512, ga = 4` (`16` concurrent sequences, `32,768 tok/step`), `GPU 0 = 9.35 GiB`, `Display GPU 1 = 8.93 GiB`, `System RAM = 39.35 GiB <= 45.0 GiB` Win32 Job-Object hard cap.

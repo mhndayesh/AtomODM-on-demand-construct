@@ -112,3 +112,19 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_m
    - `ga=6` (`12,288` tok/step): `483.9 tok/s` end-to-end (`25.4s`/step), `709.8 tok/s` steady wave.
    - `ga=8` (`16,384` tok/step): **`525.8 tok/s`** end-to-end (`31.2s`/step), **`709.8 tok/s` steady wave**.
    - `ga=12` (`24,576` tok/step, live `full_2gpu_v9_1_25m`): **`568.3 tok/s`** end-to-end (`43.3s`/step), **`~710 tok/s` steady wave** (`9.91 / 9.23 GiB` VRAM).
+
+
+---
+
+## 7. Latest V12 Production Stack: `google/gemma-4-E2B-it` (`381.82 MB` `INT4`, `21.12×` Smaller, `2,415.7 tok/s` Dual-GPU)
+
+*Scripts:* [distill_gemma4_e2b.py](distill_gemma4_e2b.py), [odm_gemma4_e2b.py](odm_gemma4_e2b.py) | *Master Bug/Fix Catalogue:* [ISSUES_AND_FIXES_V1_TO_V12.md](ISSUES_AND_FIXES_V1_TO_V12.md)
+
+1. **Architecture Surgery for `Gemma4ForConditionalGeneration` (`E2B` Hybrid 35-Layer Backbone):**
+   - **Drop `4.375 GiB` Unigram PLE from Student (`0.00 GiB` VRAM Shared-RAM `INT8` for Teacher):** Override Student `get_per_layer_inputs -> None` while fine-tuning E2B's built-in `41.29M`-param Context-PLE (`20.92 MB` `INT4`). Compress the Teacher's `[262144, 8960]` `embed_tokens_per_layer` once into `2.19 GiB` Per-Row `INT8` OS `SharedMemory` (`0` GPU VRAM, `8.9 ms` `torch.unique` lookup).
+   - **Zone-Matched 12-Bucket Monarch + Protected KV-Sharing Sources (`L13` & `L14`):** Layers `L15..L34` share `K, V` directly from `L13` (sliding) and `L14` (global); keep all `15` Zone-1 `1-KV-head` `(k_proj, v_proj)` rank-full via `QatAwareLinear` (`7.17 MB` `INT4`) and anchor hidden losses at `(L7, L13, L14, L24, L34)`.
+   - **Strip Spurious Empty `<|channel>thought\n<channel|>` Blocks (`206,488` Removed in `0.59s`):** Vectorially remove `[100, 45518, 107, 101]` from chat turns so `E2B` matches its native `enable_thinking=False` template, pack BOS-aligned windows (`col 0 == 2`), and down-weight user prompt tokens (`0.15×` vs `1.00×` model responses).
+2. **RDNA4 Max-Concurrency Dual-GPU Recipe (`2,415.7 tok/s` Steady / `2,422 tok/s` Peak under `45.0 GiB` Win32 Job-Object RAM Cap):**
+   - **Per-Output-Channel RDNA4 `FP8` Teacher (`torch.float8_e4m3fn` + `torch._scaled_mm`, `209.7 TFLOPS`):** `2.335 GiB` Teacher+vocab VRAM (`0.995225` cosine vs `BF16`).
+   - **`L = 512` 100% Mask-Free Causal SDPA + `rolling_3slot` (`[prev, curr, next]`) Async Prefetch Arena + `70` HIP Graphs:** Matches E2B's `sliding_window = 512` so SDPA runs `is_causal=True, attn_mask=None` across all `35` layers (`3.3×` faster backward), keeping total VRAM at **`9.35 GiB` (GPU 0) / `8.93 GiB` (Display GPU 1)** at `mb = 8` (`16` concurrent sequences across 2 GPUs, `32,768 tok/step`).
+   - **Monotonic Raw-`BF16` `2048`-Token `262k` Top-64 + 50/50 Sharded C++ `AdamW(fused=True)` + Coalesced `213 MiB` DMA + Per-Eval `752.58M` Internal Numericals:** Delivers **`0.0` (`0.00e+00`) cross-GPU drift** across all `752,491,776` numbers and logs full internal numericals & `best`/`last` `381.82 MB` `INT4` checkpoints at every evaluation.
