@@ -1370,6 +1370,32 @@ def run_gemma4_2stage_worker(args, shm_names: dict):
         step_logs = []
         t_train0 = time.perf_counter()
         last_res = None
+        best_10dom_ppl = float("inf")
+        ckpt_dir = Path(__file__).parent / "checkpoints" / f"gemma4_12b_{args.tag}"
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        live_json_p = Path(__file__).parent / f"gemma4_12b_live_{args.tag}.json"
+
+        def _write_live_telemetry(cur_step: int):
+            if rank != 0:
+                return
+            el_s = max(time.perf_counter() - t_train0, 1e-4)
+            live_obj = {
+                "tag": args.tag,
+                "status": "RUNNING",
+                "current_step": cur_step,
+                "total_steps": args.steps,
+                "tokens_trained_so_far": cur_step * global_tok_step,
+                "target_total_tokens": args.steps * global_tok_step,
+                "avg_tok_s_so_far": round((cur_step * global_tok_step) / el_s, 1) if cur_step > 0 else 0.0,
+                "elapsed_min": round(el_s / 60.0, 2),
+                "eta_min": round(((args.steps - cur_step) * (el_s / max(1, cur_step))) / 60.0, 2) if cur_step > 0 else None,
+                "best_10domain_ppl": round(best_10dom_ppl, 2) if best_10dom_ppl < 1e18 else None,
+                "eval_history": eval_history,
+                "recent_steps": step_logs[-25:],
+            }
+            tmp_lp = live_json_p.with_suffix(".tmp")
+            tmp_lp.write_text(json.dumps(live_obj, indent=2), encoding="utf-8")
+            tmp_lp.replace(live_json_p)
 
         for step in range(1, args.steps + 1):
             qat_on = (step >= qat_start_step)
@@ -1406,6 +1432,7 @@ def run_gemma4_2stage_worker(args, shm_names: dict):
                     rec["proc_rss_gib"] = ram["proc_rss_gib"]
                     rec["sys_ram_used_gib"] = ram["sys_used_gib"]
                     step_logs.append(rec)
+                    _write_live_telemetry(step)
                     print(
                         f"[Step {step:4d}/{args.steps} | {step_tok_s:6.0f} tok/s | QAT={int(qat_on)}] "
                         f"loss={last_res['tot_loss']:.3f} (FKL={last_res['union_fkl']:.3f} Hid={last_res['hid_align']:.3f} Hal={last_res['halluc_pct']:.1f}%) | "
@@ -1421,20 +1448,48 @@ def run_gemma4_2stage_worker(args, shm_names: dict):
             if step % args.eval_every == 0 or step == args.steps:
                 ev = eval_2stage_gemma4(rank, eval_seq, pipe, student, teacher, engram, eng_buf_ref, domain_val_batches, wt2_batches, device=device)
                 eval_seq += 1
+                is_new_best = False
                 if rank == 0 and ev is not None:
                     ev["step"] = step
                     eval_history.append(ev)
+                    if ev["geom_mean_10domain_ppl"] < best_10dom_ppl:
+                        best_10dom_ppl = ev["geom_mean_10domain_ppl"]
+                        is_new_best = True
+                    _write_live_telemetry(step)
                     print(
                         f"  >>> [2-GPU Eval @ Step {step}] 10-Domain PPL = {ev['geom_mean_10domain_ppl']} "
-                        f"| OOD WikiText-2 = {ev['wikitext2_ood_ppl']} | Teacher Match Top1={ev['teacher_top1_pct']}% Top5={ev['teacher_top5_pct']}%",
+                        f"| OOD WikiText-2 = {ev['wikitext2_ood_ppl']} | Teacher Match Top1={ev['teacher_top1_pct']}% Top5={ev['teacher_top5_pct']}% "
+                        f"{'[NEW BEST!]' if is_new_best else ''}",
                         flush=True,
                     )
+
+                # Crash-safe periodic FP32 + unified 620.42 MB INT4 checkpointing on intermediate eval boundaries!
+                if step < args.steps:
+                    s0_fp32_p = ckpt_dir / "last_stage0_fp32.pt"
+                    s1_fp32_p = ckpt_dir / "last_stage1_fp32.pt"
+                    export_stage_fp32_shard(s0_fp32_p if rank == 0 else s1_fp32_p, engine, student)
+                    pipe.barrier(rank, 5000 + step, f"periodic shard save {step}")
+                    if rank == 0:
+                        last_i4_p = ckpt_dir / "last_packed_qat_b4_l4_gemma4_12b_v9_1.pt"
+                        merge_two_stages_and_export_b4_l4(
+                            last_i4_p, engine, student, s1_fp32_p, engram,
+                            meta={"tag": args.tag, "step": step, "qat_b4_active": qat_on, "geom_mean_10domain_ppl": ev["geom_mean_10domain_ppl"]},
+                        )
+                        if is_new_best:
+                            import shutil
+                            best_i4_p = ckpt_dir / "best_packed_qat_b4_l4_gemma4_12b_v9_1.pt"
+                            shutil.copy2(last_i4_p, best_i4_p)
+                            last_eng_p = last_i4_p.with_name(last_i4_p.stem + "_ram_engram_int4.pt")
+                            best_eng_p = best_i4_p.with_name(best_i4_p.stem + "_ram_engram_int4.pt")
+                            if last_eng_p.exists():
+                                shutil.copy2(last_eng_p, best_eng_p)
+                    gc.collect()
+                    pipe.barrier(rank, 6000 + step, f"periodic int4 merge done {step}")
 
         train_elapsed = time.perf_counter() - t_train0
         avg_tok_s = (args.steps * global_tok_step) / max(train_elapsed, 1e-4)
 
         # Merge Stage 0 + Stage 1 into ONE unified 620.42 MB INT4 checkpoint + run 1.29B internal numerical audit!
-        ckpt_dir = Path(__file__).parent / "checkpoints" / f"gemma4_12b_{args.tag}"
         ckpt_path = ckpt_dir / "packed_qat_b4_l4_gemma4_12b_v9_1.pt"
         s1_shard = cache_dir / f"_train_s1_shard_{args.tag}.pt"
         s1_audit_p = cache_dir / f"_train_s1_audit_{args.tag}.json"

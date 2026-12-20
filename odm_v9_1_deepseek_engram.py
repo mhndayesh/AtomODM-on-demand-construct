@@ -134,7 +134,7 @@ class DeepSeekSystemRamEngram:
         self.qat_b4_active = False
         self._shm = None
         self._active_ctx = None
-        self.max_sparse_rows = 131_072  # max unique rows across up to 8 * 16,384 = 131,072 lookups/GPU
+        self.max_sparse_rows = 262_144  # max unique rows across up to 8 * 32,768 = 262,144 lookups/GPU
 
         if world_size == 2 and shm_engram_name is not None:
             self._shm = shared_memory.SharedMemory(name=shm_engram_name, create=False)
@@ -175,7 +175,7 @@ class DeepSeekSystemRamEngram:
     @staticmethod
     def required_shm_bytes(slots_per_head: int = 32_768, head_dim: int = 64) -> int:
         num_slots = 8 * slots_per_head
-        max_sp = 131_072
+        max_sp = 262_144
         return (3 * num_slots * head_dim * 4) + (num_slots * 4) + 64 + (2 * max_sp * 8) + (2 * max_sp * head_dim * 4) + 64
 
     def close(self):
