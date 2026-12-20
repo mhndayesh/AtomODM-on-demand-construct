@@ -117,14 +117,16 @@ class DeepSeekSystemRamEngram:
     """
     def __init__(self, canon_map_cpu: torch.Tensor, slots_per_head: int = 32_768, head_dim: int = 64,
                  lr: float = 3.0e-3, rank: int = 0, world_size: int = 1,
-                 shm_engram_name: str | None = None, ctrl_arr: np.ndarray | None = None):
+                 shm_engram_name: str | None = None, ctrl_arr: np.ndarray | None = None,
+                 grad_merge_scale: float = 0.5):
         assert head_dim == 64  # 1 row == 1 exact Group-64 INT4 block!
         self.canon_map_cpu = canon_map_cpu.to(torch.int64).contiguous()
         self.n_heads = 8
         self.slots_per_head = slots_per_head
         self.num_slots = self.n_heads * slots_per_head  # 262,144
         self.dim = head_dim                             # 64 (output concat `[e_bi_avg, e_tri_avg]` is 2 * 64 = 128!)
-        self.lr_base = lr * (1.4142 if world_size == 2 else 1.0)
+        self.grad_merge_scale = float(grad_merge_scale)
+        self.lr_base = lr * (1.4142 if (world_size == 2 and self.grad_merge_scale < 0.99) else 1.0)
         self.lr_scale = 1.0
         self.rank = rank
         self.world_size = world_size
@@ -132,7 +134,7 @@ class DeepSeekSystemRamEngram:
         self.qat_b4_active = False
         self._shm = None
         self._active_ctx = None
-        self.max_sparse_rows = 65_536  # max unique rows across 8 * 4096 = 32,768 lookups/GPU
+        self.max_sparse_rows = 131_072  # max unique rows across up to 8 * 16,384 = 131,072 lookups/GPU
 
         if world_size == 2 and shm_engram_name is not None:
             self._shm = shared_memory.SharedMemory(name=shm_engram_name, create=False)
@@ -173,7 +175,7 @@ class DeepSeekSystemRamEngram:
     @staticmethod
     def required_shm_bytes(slots_per_head: int = 32_768, head_dim: int = 64) -> int:
         num_slots = 8 * slots_per_head
-        max_sp = 65_536
+        max_sp = 131_072
         return (3 * num_slots * head_dim * 4) + (num_slots * 4) + 64 + (2 * max_sp * 8) + (2 * max_sp * head_dim * 4) + 64
 
     def close(self):
@@ -254,15 +256,20 @@ class DeepSeekSystemRamEngram:
     @torch.no_grad()
     def step_sparse_ram_adamw(self, step_num: int, beta1: float = 0.9, beta2: float = 0.999,
                               eps: float = 1e-8, weight_decay: float = 1e-4):
-        if self._active_ctx is None:
-            return
-        g_uniq_gpu = self.collect_active_unique_grad()
-        uniq_cpu = self._active_ctx[0]
-        self._active_ctx = None
-        if g_uniq_gpu is None:
-            return
-
-        g_cpu = g_uniq_gpu.cpu()
+        ga_ov = getattr(self, "_merged_ga_override", None)
+        if ga_ov is not None:
+            uniq_cpu, g_cpu = ga_ov
+            self._merged_ga_override = None
+            self._active_ctx = None
+        else:
+            if self._active_ctx is None:
+                return
+            g_uniq_gpu = self.collect_active_unique_grad()
+            uniq_cpu = self._active_ctx[0]
+            self._active_ctx = None
+            if g_uniq_gpu is None:
+                return
+            g_cpu = g_uniq_gpu.cpu()
         lr = self.lr_base * self.lr_scale
 
         if self.world_size == 2 and self._shm is not None and self.ctrl_arr is not None:
@@ -293,7 +300,7 @@ class DeepSeekSystemRamEngram:
                 val1 = torch.from_numpy(self.g_val_np[1, :len1].copy())
 
                 cat_idx = torch.cat([idx0, idx1], dim=0)
-                cat_val = torch.cat([val0, val1], dim=0) * 0.5
+                cat_val = torch.cat([val0, val1], dim=0) * self.grad_merge_scale
                 merged_u, inv_m = torch.unique(cat_idx, sorted=True, return_inverse=True)
                 merged_g = torch.zeros((merged_u.numel(), self.dim), dtype=torch.float32)
                 merged_g.index_add_(0, inv_m, cat_val)
