@@ -33,10 +33,11 @@ import torch.nn as nn
 import torch.nn.functional as F
 from transformers import AutoTokenizer
 
+from odm_gemma4_e2b import set_e2b_student_ckpt
 from odm_gemma4_e2b_g4 import (
     E2B_ANCHOR_LAYERS_5,
+    FrozenInt8SharedE2BVocab,
     G4GpuMuonMonarchEngine,
-    GpuSharedBF16Vocab,
     HIDDEN_E2B,
     _unwrap_hid,
     build_gemma4_e2b_student_g4,
@@ -231,7 +232,7 @@ def compute_response_weights_gpu(ids: torch.Tensor, model_hdr_ids: list[int], en
 @torch.no_grad()
 def eval_g4_ppl_and_teacher_match(
     student: nn.Module,
-    sv: GpuSharedBF16Vocab,
+    sv: FrozenInt8SharedE2BVocab,
     batches: list[torch.Tensor],
     teacher: nn.Module | None = None,
     softcap: float = 30.0,
@@ -253,7 +254,8 @@ def eval_g4_ppl_and_teacher_match(
         s_lse = torch.full((N,), float("-inf"), dtype=torch.float32, device="cuda")
         for v0 in range(0, sv.num_embeddings, 16384):
             v1 = min(sv.num_embeddings, v0 + 16384)
-            z = torch.tanh(F.linear(sh_f.to(torch.bfloat16), sv.weight[v0:v1]).float() / softcap) * softcap
+            w_sub = sv.w_i8[v0:v1].to(torch.bfloat16) * sv.row_scale[v0:v1]
+            z = torch.tanh(F.linear(sh_f.to(torch.bfloat16), w_sub).float() / softcap) * softcap
             s_lse = torch.logaddexp(s_lse, torch.logsumexp(z, dim=-1))
         w_tgt = sv.gather_rows_bf16(tgt)
         z_tgt = torch.tanh((sh_f.to(torch.bfloat16) * w_tgt).sum(dim=-1).float() / softcap) * softcap
@@ -276,10 +278,7 @@ def eval_g4_ppl_and_teacher_match(
 
 
 def set_student_grad_ckpt(student: nn.Module, enabled: bool):
-    if enabled:
-        student.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
-    else:
-        student.gradient_checkpointing_disable()
+    set_e2b_student_ckpt(student, bool(enabled))
 
 
 # ============================================================
