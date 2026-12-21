@@ -148,3 +148,10 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_m
    - **Stage 4 (`Steps 3,521..4,400` @ `5,257 tok/s`):** Live **ParetoQ (`gamma = 0.92`) + CAKLD Group-64 `INT4` QAD** (`0.000` float diff vs. bit-packed `381.83 MB` `odm_gemma4_e2b_v13_g4_best_int4.pt`).
 4. **Multi-Kernel Colab Session Keepalive (`Keepalive v3`):**
    - When running detached subprocesses on Google Colab, REST `GET /api/kernels` alone does **not** advance Jupyter's `last_activity` timestamp, and `colab exec` defaults to a separate CLI kernel while leaving the browser notebook's `/api/sessions` kernel idle. Refresh `runtime_proxy_info` via `list_assignments()` and execute a 1-ms WebSocket ping across **every** `kernel_id` in `/api/kernels` (`ColabRuntime(..., kernel_id=kid)`, `_own_kernel=False`, `stop(shutdown_kernel=False)`) every `115–145s` to sustain uninterrupted `7.7h+` runs.
+
+## Evaluation Principle (V14+ New-Architecture Standard)
+- **Correctness Over Similarity:** Weight similarity (cosine) is **only** a quick Warm-Start sanity check—never the success metric. A new architecture does not need teacher-like weights to produce right answers, and high weight similarity does not guarantee correct outputs.
+- **How every candidate must be judged:**
+  1. **Real generated outputs** side-by-side against the Teacher on concrete prompts (working code, right math, correct facts/reasoning).
+  2. **Held-out multi-domain PPL & Top-1 / Top-5 accuracy** on unseen validation text.
+  3. **Resource focus:** Iterate only on the active new architecture; avoid re-running retired baselines to conserve GPU time.

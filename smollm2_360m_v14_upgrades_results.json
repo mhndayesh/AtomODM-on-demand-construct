@@ -1,0 +1,282 @@
+{
+  "v14_1_blockmix_bf16": {
+    "label": "v14_1_blockmix_bf16",
+    "use_hadamard": false,
+    "svd_rank": 0,
+    "disk_pt_mb": 70.54,
+    "compression_vs_630mb_dense_x": 8.93,
+    "warmstart": {
+      "warmstart_sec": 30.69,
+      "cos_after": {
+        "qkv": 0.4514,
+        "o": 0.3968,
+        "gu": 0.349,
+        "dn": 0.3619
+      }
+    },
+    "history": {
+      "100": {
+        "geomean_ppl": 1002.094,
+        "top1_pct": 11.0,
+        "top5_pct": 25.22,
+        "domains": {
+          "smoltalk": 1098.38,
+          "opencode": 793.772,
+          "openmath": 274.711,
+          "cosmopedia": 2103.135,
+          "fineweb": 2006.088
+        }
+      },
+      "250": {
+        "geomean_ppl": 139.466,
+        "top1_pct": 29.68,
+        "top5_pct": 51.52,
+        "domains": {
+          "smoltalk": 149.521,
+          "opencode": 44.132,
+          "openmath": 29.183,
+          "cosmopedia": 454.833,
+          "fineweb": 602.418
+        }
+      },
+      "500": {
+        "geomean_ppl": 70.056,
+        "top1_pct": 37.55,
+        "top5_pct": 60.03,
+        "domains": {
+          "smoltalk": 67.906,
+          "opencode": 17.547,
+          "openmath": 15.665,
+          "cosmopedia": 249.779,
+          "fineweb": 361.929
+        }
+      }
+    },
+    "final_reloaded_eval": {
+      "geomean_ppl": 70.037,
+      "top1_pct": 37.53,
+      "top5_pct": 60.04,
+      "domains": {
+        "smoltalk": 67.879,
+        "opencode": 17.544,
+        "openmath": 15.664,
+        "cosmopedia": 249.636,
+        "fineweb": 361.885
+      }
+    },
+    "train_sec": 612.07,
+    "avg_tok_per_sec": 6692.0,
+    "peak_vram_gib": 12.46
+  },
+  "v14_2_blockmix_hadamard_bf16": {
+    "label": "v14_2_blockmix_hadamard_bf16",
+    "use_hadamard": true,
+    "svd_rank": 0,
+    "disk_pt_mb": 70.61,
+    "compression_vs_630mb_dense_x": 8.92,
+    "warmstart": {
+      "warmstart_sec": 34.88,
+      "cos_after": {
+        "qkv": 0.4515,
+        "o": 0.3969,
+        "gu": 0.349,
+        "dn": 0.3619
+      }
+    },
+    "history": {
+      "100": {
+        "geomean_ppl": 1284.028,
+        "top1_pct": 7.21,
+        "top5_pct": 23.44,
+        "domains": {
+          "smoltalk": 1310.863,
+          "opencode": 994.77,
+          "openmath": 348.953,
+          "cosmopedia": 2855.784,
+          "fineweb": 2685.967
+        }
+      },
+      "250": {
+        "geomean_ppl": 268.988,
+        "top1_pct": 22.4,
+        "top5_pct": 43.08,
+        "domains": {
+          "smoltalk": 284.451,
+          "opencode": 111.789,
+          "openmath": 52.639,
+          "cosmopedia": 866.82,
+          "fineweb": 970.552
+        }
+      },
+      "500": {
+        "geomean_ppl": 111.081,
+        "top1_pct": 32.77,
+        "top5_pct": 54.15,
+        "domains": {
+          "smoltalk": 115.428,
+          "opencode": 30.963,
+          "openmath": 22.993,
+          "cosmopedia": 402.579,
+          "fineweb": 511.201
+        }
+      }
+    },
+    "final_reloaded_eval": {
+      "geomean_ppl": 111.069,
+      "top1_pct": 32.77,
+      "top5_pct": 54.14,
+      "domains": {
+        "smoltalk": 115.404,
+        "opencode": 30.97,
+        "openmath": 22.981,
+        "cosmopedia": 402.424,
+        "fineweb": 511.391
+      }
+    },
+    "train_sec": 713.0,
+    "avg_tok_per_sec": 5744.7,
+    "peak_vram_gib": 8.25
+  },
+  "v14_3_scalar_svd8_turbo_bf16": {
+    "arm": "v14_3_scalar_svd8_turbo_bf16",
+    "svd_rank": 8,
+    "mb": 8,
+    "ga": 2,
+    "ckpt_build": false,
+    "layer_bf16_mb": 74.69,
+    "compression_vs_dense_630mb": 8.43,
+    "disk_recipe_mb": 74.84,
+    "warmstart_sec": 41.93,
+    "warmstart_cos": {
+      "qkv": 0.5754,
+      "o": 0.5303,
+      "gu": 0.4973,
+      "dn": 0.5118
+    },
+    "train_sec": 613.88,
+    "avg_tok_s": 6672.3,
+    "peak_vram_gib": 12.51,
+    "history": {
+      "100": {
+        "geomean_ppl": 420.038,
+        "top1_pct": 18.51,
+        "top5_pct": 37.22,
+        "domains": {
+          "smoltalk": 454.065,
+          "opencode": 245.396,
+          "openmath": 104.103,
+          "cosmopedia": 1042.105,
+          "fineweb": 1081.638
+        }
+      },
+      "250": {
+        "geomean_ppl": 98.953,
+        "top1_pct": 32.43,
+        "top5_pct": 55.23,
+        "domains": {
+          "smoltalk": 104.468,
+          "opencode": 29.567,
+          "openmath": 20.644,
+          "cosmopedia": 330.98,
+          "fineweb": 449.53
+        }
+      },
+      "500": {
+        "geomean_ppl": 57.411,
+        "top1_pct": 38.92,
+        "top5_pct": 62.13,
+        "domains": {
+          "smoltalk": 54.03,
+          "opencode": 14.481,
+          "openmath": 12.879,
+          "cosmopedia": 206.358,
+          "fineweb": 299.944
+        }
+      }
+    },
+    "disk_reloaded_on_the_spot": {
+      "geomean_ppl": 57.408,
+      "top1_pct": 38.9,
+      "top5_pct": 62.14,
+      "domains": {
+        "smoltalk": 54.035,
+        "opencode": 14.479,
+        "openmath": 12.885,
+        "cosmopedia": 206.268,
+        "fineweb": 299.858
+      }
+    },
+    "parity_diff": 0.003
+  },
+  "v14_4_scalar_svd16_turbo_bf16": {
+    "arm": "v14_4_scalar_svd16_turbo_bf16",
+    "svd_rank": 16,
+    "mb": 8,
+    "ga": 2,
+    "ckpt_build": true,
+    "layer_bf16_mb": 79.38,
+    "compression_vs_dense_630mb": 7.94,
+    "disk_recipe_mb": 79.53,
+    "warmstart_sec": 43.3,
+    "warmstart_cos": {
+      "qkv": 0.5754,
+      "o": 0.5303,
+      "gu": 0.5153,
+      "dn": 0.5308
+    },
+    "train_sec": 663.57,
+    "avg_tok_s": 6172.7,
+    "peak_vram_gib": 8.31,
+    "history": {
+      "100": {
+        "geomean_ppl": 362.869,
+        "top1_pct": 20.23,
+        "top5_pct": 38.79,
+        "domains": {
+          "smoltalk": 391.869,
+          "opencode": 210.243,
+          "openmath": 80.514,
+          "cosmopedia": 960.609,
+          "fineweb": 987.344
+        }
+      },
+      "250": {
+        "geomean_ppl": 90.607,
+        "top1_pct": 33.4,
+        "top5_pct": 56.34,
+        "domains": {
+          "smoltalk": 93.63,
+          "opencode": 25.641,
+          "openmath": 19.585,
+          "cosmopedia": 310.89,
+          "fineweb": 417.758
+        }
+      },
+      "500": {
+        "geomean_ppl": 54.405,
+        "top1_pct": 39.43,
+        "top5_pct": 62.82,
+        "domains": {
+          "smoltalk": 51.321,
+          "opencode": 13.453,
+          "openmath": 12.336,
+          "cosmopedia": 197.189,
+          "fineweb": 283.807
+        }
+      }
+    },
+    "disk_reloaded_on_the_spot": {
+      "geomean_ppl": 54.399,
+      "top1_pct": 39.42,
+      "top5_pct": 62.8,
+      "domains": {
+        "smoltalk": 51.296,
+        "opencode": 13.452,
+        "openmath": 12.337,
+        "cosmopedia": 197.202,
+        "fineweb": 283.769
+      }
+    },
+    "parity_diff": 0.006
+  }
+}
