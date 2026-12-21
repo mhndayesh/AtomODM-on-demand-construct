@@ -1,0 +1,68 @@
+{
+  "ckpt_mb": 381.83,
+  "reload_eval_L512": {
+    "seq_len": 512,
+    "geomean_10domain_ppl": 57.644,
+    "mean_top1_pct": 63.08,
+    "mean_top5_pct": 85.06,
+    "wikitext2_ood_ppl": 960.212,
+    "wikitext2_ood_top1_pct": 52.77,
+    "wikitext2_ood_top5_pct": 77.76,
+    "domains": {
+      "fineweb_edu": 453.72,
+      "cosmopedia_v2": 40.02,
+      "wikipedia_en": 231.89,
+      "tulu3_sft": 224.69,
+      "openthoughts3": 93.56,
+      "science_thoughts": 53.4,
+      "openhermes_25": 76.11,
+      "smoltalk": 33.49,
+      "openmath": 6.82,
+      "opencode": 4.93
+    }
+  },
+  "apples_to_apples_eval_L1024": {
+    "seq_len": 1024,
+    "geomean_10domain_ppl": 50.75,
+    "mean_top1_pct": 62.87,
+    "mean_top5_pct": 84.83,
+    "wikitext2_ood_ppl": 701.089,
+    "wikitext2_ood_top1_pct": 52.44,
+    "wikitext2_ood_top5_pct": 76.77,
+    "domains": {
+      "fineweb_edu": 405.98,
+      "cosmopedia_v2": 37.95,
+      "wikipedia_en": 196.86,
+      "tulu3_sft": 187.52,
+      "openthoughts3": 84.46,
+      "science_thoughts": 44.5,
+      "openhermes_25": 69.19,
+      "smoltalk": 29.16,
+      "openmath": 6.25,
+      "opencode": 4.2
+    }
+  },
+  "samples": [
+    {
+      "prompt": "Write a clean Python function `binary_search(arr, target)` that returns the index of target or -1.",
+      "formatted_input": "<bos><|turn>user\nWrite a clean Python function `binary_search(arr, target)` that returns the index of target or -1.<turn|>\n<|turn>model\n",
+      "response": "```python\ndef binary_search(arr, target):\n    \"\"\"\n    Searches for a target value in a sorted array.\n\n    Args:\n        arr (list): The sorted list to search within.\n        target (int): The value to search for.\n\n    Returns:\n        int: The index of the target if found, otherwise -1.\n    \"\"\"\n    low = 0\n    high = len(arr) - 1\n\n    while low <= high:\n        # 1. Find the middle index\n        mid = low + (high - low) // 2  # Calculate the middle index\n        \n        if arr[mid] == target:\n            return mid  # Target found at mid\n        elif arr"
+    },
+    {
+      "prompt": "Solve step by step: If a train travels 180 km in 2.5 hours, what is its average speed in km/h?",
+      "formatted_input": "<bos><|turn>user\nSolve step by step: If a train travels 180 km in 2.5 hours, what is its average speed in km/h?<turn|>\n<|turn>model\n",
+      "response": "Here is the step-by-step solution to solve the problem:\n\n**1. Determine the speed of the train:**\n\n* **Speed of the train ($v_t$):**\n    * Time ($t$): 180 km\n    * Distance ($d$): 2.5 hours\n    * Speed ($v_t$): $v_t = \\frac{\\text{Distance}}{\\text{Time}}$\n    * Time ($t$): 180 km / 2.5 hours = 90 km/h\n\n* **Speed of the train ($v_h$):**\n    * Time ($t$): 180 km\n    * Distance ($d$): 2.5 hours\n    *"
+    },
+    {
+      "prompt": "Explain in three clear bullet points how photosynthesis works in plants.",
+      "formatted_input": "<bos><|turn>user\nExplain in three clear bullet points how photosynthesis works in plants.<turn|>\n<|turn>model\n",
+      "response": "Here are the main ways photosynthesis works in plants, along with the key steps involved:\n\n**1. The Process of Light-Dependent Reactions**\n\nPhotosynthesis is the fundamental biochemical process by which **plants** convert light energy into chemical energy. This process occurs primarily through the light-dependent reactions (the Calvin cycle) within the plant.\n\n* **The Calvin Cycle:** This is the process where the plant takes in carbon dioxide ($\\text{CO}_2$) from the atmosphere and uses that energy to fix $\\text{H}_2$ (the source of the greenhouse gas) in the soil.\n* **The Calvin Cycle:** This is the process where the plant takes in carbon dioxide ($\\text{CO}_2$) from the atmosphere and uses that energy to fix $\\text{H}_"
+    },
+    {
+      "prompt": "What is the capital of Japan and name two major landmarks there?",
+      "formatted_input": "<bos><|turn>user\nWhat is the capital of Japan and name two major landmarks there?<turn|>\n<|turn>model\n",
+      "response": "The capital of Japan is **Shimizu**."
+    }
+  ],
+  "elapsed_sec": 49.0
+}

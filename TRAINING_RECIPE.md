@@ -128,3 +128,23 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_m
    - **Per-Output-Channel RDNA4 `FP8` Teacher (`torch.float8_e4m3fn` + `torch._scaled_mm`, `209.7 TFLOPS`):** `2.335 GiB` Teacher+vocab VRAM (`0.995225` cosine vs `BF16`).
    - **`L = 512` 100% Mask-Free Causal SDPA + `rolling_3slot` (`[prev, curr, next]`) Async Prefetch Arena + `70` HIP Graphs:** Matches E2B's `sliding_window = 512` so SDPA runs `is_causal=True, attn_mask=None` across all `35` layers (`3.3×` faster backward), keeping total VRAM at **`9.35 GiB` (GPU 0) / `8.93 GiB` (Display GPU 1)** at `mb = 8` (`16` concurrent sequences across 2 GPUs, `32,768 tok/step`).
    - **Monotonic Raw-`BF16` `2048`-Token `262k` Top-64 + 50/50 Sharded C++ `AdamW(fused=True)` + Coalesced `213 MiB` DMA + Per-Eval `752.58M` Internal Numericals:** Delivers **`0.0` (`0.00e+00`) cross-GPU drift** across all `752,491,776` numbers and logs full internal numericals & `best`/`last` `381.82 MB` `INT4` checkpoints at every evaluation.
+
+---
+
+## 8. Locked V13 100% GPU-Resident Zero-Cache NVIDIA (`A100 40/80GB` / `Colab G4 96GB`) Recipe (`6,041 tok/s` Peak, `28.82 GiB` VRAM, `85.06%` `262k` Top-5)
+
+*Scripts:* [colab_nvidia/odm_gemma4_e2b_g4.py](colab_nvidia/odm_gemma4_e2b_g4.py), [colab_nvidia/distill_gemma4_e2b_g4.py](colab_nvidia/distill_gemma4_e2b_g4.py), [colab_nvidia/ODM_Gemma4_E2B_V13_Colab_G4.ipynb](colab_nvidia/ODM_Gemma4_E2B_V13_Colab_G4.ipynb)
+
+1. **100% GPU-Resident Footprint Inside `28.82 GiB` on `A100-SXM4-40GB` (`39.49 GiB` HBM2e, `10.67 GiB` Free Headroom):**
+   - **Teacher + GPU-Resident `INT8` PLE + Pre-Dequantized `BF16` `262k` Shared Vocab:** Guard `FP8` `torch._scaled_mm` automatically on Ampere (`sm_80` → `312 TFLOPS` `BF16` Teacher), promote Teacher's `[262144, 8960]` `INT8` PLE (`2.19 GiB`) to HBM2e (`0.04 ms` `torch.unique` gather, `0` PCIe), and pre-dequantize `[262144, 1536]` shared vocab (`0.75 GiB` `BF16`, `promote_shared_vocab_to_bf16_inplace`) to eliminate `16×` per-step `INT8 → BF16` dequant passes.
+   - **`cached_35` Arena (`3.36 GiB`) + `70` Native NVIDIA CUDA Graphs + `grad_ckpt="all"` + `mb=32, ga=2` (`32,768 tok/step`):** Unpacks all `35` Monarch layers **once per optimizer step** (`0` duplicate Monarch reconstructions across `ga=2` micro-batches or checkpoint recomputes) while letting the Teacher run fat `32`-sequence (`16,384`-token) `torch.inference_mode()` Tensor-Core batches.
+2. **Zero-Sync Fused-Lens GPU Muon (`191 ms/step`) + Pure-`BF16` Monotonic Top-64 Union-KL (`140.8 ms`):**
+   - Keep `696.76M` `FP32` Monarch master weights (`2.60 GiB`) and `FP32` Muon momentum (`2.60 GiB`) in VRAM, compute L2 norms with `0`-extra-VRAM `torch.linalg.vector_norm(..., ord=2, dtype=torch.float32)` + `32M`-float chunked momentum updates (`0` `CUDACachingAllocator` flushes), and eliminate all `76` inner-loop `.item()` CPU-GPU pipeline syncs in 5-step Newton-Schulz orthogonalization (`365 → 191 ms`, `219 ms` with live 4-bit QAD).
+   - Strip unused `262k` `FP32` `logsumexp` from Union Top-64 discovery (`fast_top64_only_bf16`: `4 × 65,536`-row pure-`BF16` Tensor-Core GEMMs → `533 → 140.8 ms`, `3.79×` faster).
+3. **4-Stage Curriculum (`57.644` PPL @ `L=512` / `50.750` @ `L=1024`, `85.06%` Top-5, `0.000` `INT4` Disk Parity):**
+   - **Stage 1B (80 steps, cached):** Activation-covariance spectral warm-start (`gemma4_e2b_stage1b_st80_n696762368.pt`).
+   - **Stage 1 (150 steps @ `6,966 tok/s`):** Online block-wise hidden alignment (`blk_loss: 0.4604 → 0.1824`, `0` `262k` LM-head overhead).
+   - **Stages 2–3 (`Steps 1..3,520` @ `5,560 tok/s`):** `262k` Union-Support TAID ($\alpha_t: 0.450 \to 0.869$) + 5-anchor hidden alignment `(L7, L13, L14, L24, L34)` + On-Policy Student self-rollout GKD every `25` steps.
+   - **Stage 4 (`Steps 3,521..4,400` @ `5,257 tok/s`):** Live **ParetoQ (`gamma = 0.92`) + CAKLD Group-64 `INT4` QAD** (`0.000` float diff vs. bit-packed `381.83 MB` `odm_gemma4_e2b_v13_g4_best_int4.pt`).
+4. **Multi-Kernel Colab Session Keepalive (`Keepalive v3`):**
+   - When running detached subprocesses on Google Colab, REST `GET /api/kernels` alone does **not** advance Jupyter's `last_activity` timestamp, and `colab exec` defaults to a separate CLI kernel while leaving the browser notebook's `/api/sessions` kernel idle. Refresh `runtime_proxy_info` via `list_assignments()` and execute a 1-ms WebSocket ping across **every** `kernel_id` in `/api/kernels` (`ColabRuntime(..., kernel_id=kid)`, `_own_kernel=False`, `stop(shutdown_kernel=False)`) every `115–145s` to sustain uninterrupted `7.7h+` runs.

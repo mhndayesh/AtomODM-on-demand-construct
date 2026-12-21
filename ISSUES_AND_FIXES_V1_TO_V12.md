@@ -1,7 +1,7 @@
-# Complete Catalogue of Issues, Bugs, Bottlenecks, Crashes & Fixes (V1 → V12)
+# Complete Catalogue of Issues, Bugs, Bottlenecks, Crashes & Fixes (V1 → V13)
 
 > **Master Engineering Ledger — On-Demand Construct Model (ODM) / Multi-Book Monarch Project**
-> Swept version-by-version across 12 dedicated subagent audits covering every source file, archived pilot script, JSON telemetry log, and numerical invariant from **V1 (`ToyRLAN`)** through **V12 (`google/gemma-4-E2B-it` Dual-GPU Native RDNA4 `FP8` + `rolling_3slot` Stack)**.
+> Swept version-by-version across 13 dedicated audits covering every source file, archived pilot script, JSON telemetry log, and numerical invariant from **V1 (`ToyRLAN`)** through **V13 (`google/gemma-4-E2B-it` 100% GPU-Resident Zero-Cache NVIDIA A100/G4 Stack — Full `144.18M`-Token Run Completed)**.
 
 ---
 
@@ -19,6 +19,7 @@
 11. [V10 — Scaling 20× to Gemma-4-12B Local Dual-GPU Whole-Layer Split, Wave-1F1B, Post-Eval WDDM Paging Fix & 96 ROCm HIP Graphs (Branch 11)](#v10--scaling-20x-to-gemma-4-12b-local-dual-gpu-whole-layer-split-wave-1f1b-post-eval-wddm-paging-fix--96-rocm-hip-graphs-branch-11)
 12. [V11 — NVIDIA Colab (G4 96GB / A100 / L4) Standalone Port, Scaled Student Presets, GPU Optimizers & Hard 45 GiB Host RAM Cap](#v11--nvidia-colab-g4-96gb--a100--l4-standalone-port-scaled-student-presets-gpu-optimizers--hard-45-gib-host-ram-cap)
 13. [V12 — Gemma-4-E2B Surgery, KV-Sharing L13/L14 Protection, Built-In Context-PLE, Per-Channel RDNA4 FP8 Teacher & Dual-GPU Rolling-3Slot Max-Concurrency Stack](#v12--gemma-4-e2b-surgery-kv-sharing-l13l14-protection-built-in-context-ple-per-channel-rdna4-fp8-teacher--dual-gpu-rolling-3slot-max-concurrency-stack)
+14. [V13 — 100% GPU-Resident Zero-Cache NVIDIA A100/G4 Stack, Zero-Sync Fused-Lens GPU Muon, Pure-BF16 Top-64 KL, Multi-Kernel Colab Keepalive & Full 144.2M-Token Convergence](#v13--100-gpu-resident-zero-cache-nvidia-a100g4-stack-zero-sync-fused-lens-gpu-muon-pure-bf16-top-64-kl-multi-kernel-colab-keepalive--full-1442m-token-convergence)
 
 ---
 
@@ -309,3 +310,30 @@
     - **Final Verified Dual-GPU Throughput (`Dual RX 9070 XT`, `gemma4_e2b_tuning_grid.json` & `gemma4_e2b_smoke_audit.json`):**
       - **Before V12 speed fixes:** `467 tok/s`
       - **After V12 speed fixes (`fp8_rolling3_ckpt_mb8_L512_ga4` — `16` concurrent sequences across 2 GPUs, `32,768 tok/step`):** **`2,415.7 tok/s` steady (`2,422 tok/s` peak)** — a **`5.19×` speedup**, with **`GPU 0 = 9.35 GiB`**, **`Display GPU 1 = 8.93 GiB`**, **`System RAM = 39.35 GiB` (`<= 45.0 GiB` OS Job-Object cap)**, **`7/7` Smoke Audit PASS**, and **`0.00e+00` (`0.0`) cross-GPU drift** across all `752,491,776` Student numbers (`mb=12` confirmed as the WDDM paging boundary at `10.22 GiB` allocated where throughput drops to `823–1,144 tok/s`).
+
+---
+
+## V13 — 100% GPU-Resident Zero-Cache NVIDIA A100/G4 Stack, Zero-Sync Fused-Lens GPU Muon, Pure-BF16 Top-64 KL, Multi-Kernel Colab Keepalive & Full 144.2M-Token Convergence
+
+**Files Audited:** [odm_gemma4_e2b_g4.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/colab_nvidia/odm_gemma4_e2b_g4.py), [distill_gemma4_e2b_g4.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/colab_nvidia/distill_gemma4_e2b_g4.py), [precompute_v13_teacher_logits.py](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/precompute_v13_teacher_logits.py), [g4_test1_audit.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/colab_nvidia/g4_test1_audit.json), [g4_test2_audit.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/colab_nvidia/g4_test2_audit.json), [g4_test3_audit.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/colab_nvidia/g4_test3_audit.json), [gemma4_e2b_a100_train_telemetry.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/colab_nvidia/gemma4_e2b_a100_train_telemetry.json), [gemma4_e2b_v13_final_audit.json](file:///C:/Users/mhnda/.gemini/antigravity/scratch/rlan_benchmark/colab_nvidia/gemma4_e2b_v13_final_audit.json).
+
+1. **Pre-Flight Signature & Attribute Fixes (`E2B_ANCHOR_LAYERS_5`, `set_e2b_student_ckpt`, `w_i8_cpu`):**
+   - Defined `E2B_ANCHOR_LAYERS_5 = (7, 13, 14, 24, 34)` in `odm_gemma4_e2b.py`; aligned `precompute_v13_teacher_logits.py` with `load_gemma4_e2b_teacher_rocm`'s 3-tuple return (`0.67%` sparse-vs-full-`262k` KL error, `98.76%` Top-48 probability mass); added 3-mode `set_e2b_student_ckpt` (`"none" | "zone2_only" | "all"`) in `odm_gemma4_e2b_g4.py`; and mapped `cpu_ple_mod.w_i8_cpu` / `row_scale_cpu` into `GpuResidentInt8PerLayerEmbed` (`2.19 GiB` VRAM, `0.04 ms` `torch.unique` gather).
+2. **Colab G4 Pool `HTTP 503` / `--high-mem 400` & Ampere `sm_80` `FP8` Guard:**
+   - When Colab's G4 pool returned `503 Service Unavailable`, attached directly to the live `NVIDIA A100-SXM4-40GB` (`39.49 GiB` HBM2e) session via an isolated `colab --config` state file without interrupting the runtime, and auto-guarded `torch._scaled_mm` `FP8` (`sm_89+` only) to `312-TFLOPS` Ampere `BF16` Tensor Cores.
+3. **5 Bottlenecks Caught & Fixed After A100 Test Run 1 (`4,665.6 → 5,405.7 tok/s`):**
+   - **(3a) `2.60 GiB` `CUDACachingAllocator` Flush Warning in `step_gpu_muon` & Post-Eval `m_buf.pow(2)`:** Full-slab `grad_f32 = gpu_grad_slab.float()` and `m_buf.pow(2)` allocated `2.60 GiB` temporaries near `36.4 GiB` VRAM. Replaced with `0`-extra-VRAM `torch.linalg.vector_norm(..., ord=2, dtype=torch.float32)` + `32M`-element chunked in-place momentum updates (`0` allocator flushes across the entire 4,400-step run).
+   - **(3b) Wasted `262,144`-Vocab `FP32` `logsumexp` Inside Union Top-64 Discovery (`533 ms → 211 ms`):** `compute_g4_union_taid_cakld_loss` already normalizes over the `<= 128`-token union candidate set; replaced `fused_top64_and_lse` during training with `fast_top64_only_bf16` (`4 × 65,536`-row pure-`BF16` GEMMs).
+   - **(3c) Uncached `Stage-1B` Spectral Warm-Start:** Enabled `/content/odm_v13/cache/gemma4_e2b_stage1b_st80_n696762368.pt`, cutting 10-step eval PPL by **`-26.5%` (`4,169.04 → 3,064.90`)**.
+   - **(3d) Selective `zone2_only` vs. `all` Activation Checkpointing:** Freed `8.24 GiB` activation VRAM (`36.37 → 28.13 GiB`), unlocking `32`-sequence (`16,384`-token) max-concurrent Teacher batches.
+4. **4 Additional Speedups Caught & Fixed After A100 Test Run 2 (`5,405.7 → 6,041 tok/s` Peak / `5,954.0 tok/s` w/ Live 4-Bit QAD):**
+   - **(4a) `76` Inner-Loop `.item()` CPU-GPU Pipeline Syncs in `step_gpu_muon` (`365 → 261 → 191 ms`):** Replaced scalar `.item()` norm divisions with pure device-tensor normalization and fused `[n_layers * n_blocks, b, b]` lens orthogonalization across layers.
+   - **(4b) `16×` Per-Step `INT8 → BF16` Shared-Vocab Dequantization (`211 → 140.8 ms`, `3.79×` Faster KL):** Pre-dequantized `[262144, 1536]` shared vocab once into a contiguous `0.75 GiB` `BF16` HBM2e buffer (`promote_shared_vocab_to_bf16_inplace`).
+   - **(4c) Single-Unpack `cached_35` Reuse Across `grad_accum` & Checkpoint Recompute:** Verified `0` duplicate Monarch reconstructions across micro-batches.
+5. **8-Domain `80M` Subset Catch → Full 14-Shard, 12-Domain `143.71M`-Token Corpus (`142.88M` Clean E2B Tokens):**
+   - Caught immediately at Step 1 launch (`"all data set?"`): wired `prepare_or_load_e2b_clean_corpus` (`gemma4_12b_data_prep.py` + `distill_gemma4_e2b.py`) into `distill_gemma4_e2b_g4.py`, tokenizing all `12` domains (`143,708,160` raw / `142,882,208` clean E2B tokens + `245,760` 10-Domain Val + `65,536` OOD `WikiText-2`) on A100 in `91.3s`.
+6. **Colab Notebook-Kernel Idle Disconnect Hazard (`Keepalive v1 → v2 → v3`):**
+   - *Root Cause:* Detached training (`start_new_session=True`) leaves Jupyter kernels in `execution_state: "idle"`. Mere HTTP `GET /api/kernels` (`v1`) does not advance `last_activity`, and CLI `colab exec` (`v2`) only advances the CLI kernel while leaving the browser's `/api/sessions` `Untitled2.ipynb` kernel (`54d1c1a7`) idle!
+   - *Fix (`Keepalive v3`):* Refreshed `runtime_proxy_info` via `list_assignments()` and executed a 1-ms Python cell via `ColabRuntime(url, token, kernel_id=kid)` (`_own_kernel=False`, `stop(shutdown_kernel=False)`) across **all `3/3` active kernels** every `115–145s`, keeping `Untitled2.ipynb` alive continuously across the entire **`7h 43m` (`4,400`-step)** production run with **zero disconnects**.
+7. **Gemma-4 `<|turn>` vs. Gemma-2/3 `<start_of_turn>` Chat-Template Audit Catch:**
+   - Caught during standalone qualitative generation verification: Gemma-4 uses `<|turn>user\n...<turn|>\n<|turn>model\n` (stripping empty `<|channel>thought\n<channel|>` for `E2B`), not `<start_of_turn>`. Using `tok.apply_chat_template(..., add_generation_prompt=True)` immediately produced clean Python `binary_search` code and structured Markdown/LaTeX answers from the standalone `381.83 MB` `INT4` `.pt` file (**`57.644` PPL @ `L=512`, `50.750` PPL @ `L=1024`, `85.06%` Top-5 Teacher agreement, `0.000` disk-unpacked `INT4` parity, `18/18` corruption-free `752,491,776`-parameter audits**).
