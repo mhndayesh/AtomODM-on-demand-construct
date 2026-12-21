@@ -59,18 +59,22 @@ def detect_nvidia_gpu_profile() -> dict:
     props = torch.cuda.get_device_properties(0)
     vram_gib = props.total_memory / (1024 ** 3)
     cc = f"sm_{props.major}{props.minor}"
+    supports_fp8 = (props.major > 8) or (props.major == 8 and props.minor >= 9)
     name = props.name
     if vram_gib >= 85.0:
         tier, def_mb, def_ga, def_ckpt, def_arena = "G4_96GB", 24, 2, False, "cached_35"
     elif vram_gib >= 70.0:
-        tier, def_mb, def_ga, def_ckpt, def_arena = "A100_80GB", 16, 4, False, "cached_35"
+        tier, def_mb, def_ga, def_ckpt, def_arena = "A100_80GB", 20, 2, False, "cached_35"
     elif vram_gib >= 35.0:
-        tier, def_mb, def_ga, def_ckpt, def_arena = "A100_40GB", 12, 5, True, "cached_35"
+        # A100 40GB (39.56 GiB HBM2e): resting Teacher+PLE (6.07 GiB) + Student/Muon (8.42 GiB) + cached_35 (3.36 GiB) = 17.85 GiB!
+        # Leaves ~21.7 GiB for fast no_grad_ckpt activations (mb=16, ga=2 = 16,384 tok/step or mb=24 with grad_ckpt)!
+        tier, def_mb, def_ga, def_ckpt, def_arena = "A100_40GB", 16, 2, False, "cached_35"
     else:
-        tier, def_mb, def_ga, def_ckpt, def_arena = "L4_24GB", 8, 8, True, "rolling_3slot"
+        tier, def_mb, def_ga, def_ckpt, def_arena = "L4_24GB", 8, 4, True, "rolling_3slot"
     return {
         "name": name,
         "cc": cc,
+        "supports_fp8": supports_fp8,
         "vram_gib": round(vram_gib, 2),
         "tier": tier,
         "recommended_micro_batch": def_mb,
@@ -107,13 +111,19 @@ def load_gemma4_e2b_teacher_g4(
     device: str = "cuda",
 ) -> tuple[nn.Module, FrozenInt8SharedE2BVocab, dict]:
     """
-    Loads the exact 35-layer `google/gemma-4-E2B-it` text Teacher via `safe_open` (`0` vision/audio bloat)
-    and promotes `embed_tokens_per_layer` directly into GPU VRAM when `VRAM >= 40 GiB`!
+    Loads the exact 35-layer `google/gemma-4-E2B-it` text Teacher via `safe_open` (`0` vision/audio bloat),
+    automatically guards `sm_80` (Ampere A100 -> native 312-TFLOPS `BF16` instead of `FP8`),
+    and promotes `embed_tokens_per_layer` (`2.19 GiB` INT8) directly into HBM2e VRAM when `VRAM >= 37.0 GiB`!
     """
+    props = torch.cuda.get_device_properties(0)
+    supports_fp8 = (props.major > 8) or (props.major == 8 and props.minor >= 9)
+    if precision == "fp8" and not supports_fp8:
+        print(f"[Teacher Guard] {props.name} (sm_{props.major}{props.minor}) lacks native FP8 _scaled_mm -> using 312-TFLOPS BF16!", flush=True)
+        precision = "bf16"
     snap_dir = download_or_resolve_e2b_snapshot(model_id)
     teacher, _, info = load_gemma4_e2b_teacher_rocm(snap_dir=snap_dir, device=device, precision=precision, ple_shm_names=None)
-    vram_tot = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-    if vram_tot >= 38.0 and hasattr(teacher.model, "embed_tokens_per_layer") and teacher.model.embed_tokens_per_layer is not None:
+    vram_tot = props.total_memory / (1024 ** 3)
+    if vram_tot >= 37.0 and hasattr(teacher.model, "embed_tokens_per_layer") and teacher.model.embed_tokens_per_layer is not None:
         cpu_ple = teacher.model.embed_tokens_per_layer
         teacher.model.embed_tokens_per_layer = GpuResidentInt8PerLayerEmbed(cpu_ple, device=device)
         del cpu_ple

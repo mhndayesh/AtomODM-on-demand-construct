@@ -61,12 +61,23 @@ def run_single_test_stage(test_id: int, corpus_path: Path, out_dir: Path) -> dic
     val_sub = {k: pack_eval_batches(v, 512, 4, 4, bos_id) for k, v in list(corpus["val_domains"].items())[:4]}
     wt2_sub = pack_eval_batches(corpus["wikitext2_val"], 512, 4, 4, bos_id)
 
-    if test_id == 1:
-        t_prec, mb, ga, g_ckpt, test_qad = "bf16", 16, 2, False, False
-    elif test_id == 2:
-        t_prec, mb, ga, g_ckpt, test_qad = "fp8", 24, 2, False, False
+    vram_tot = gpu_prof["vram_gib"]
+    t_fast = "fp8" if gpu_prof.get("supports_fp8", False) else "bf16"
+    if vram_tot >= 70.0:
+        if test_id == 1:
+            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 16, 2, False, False
+        elif test_id == 2:
+            t_prec, mb, ga, g_ckpt, test_qad = t_fast, 24, 2, False, False
+        else:
+            t_prec, mb, ga, g_ckpt, test_qad = t_fast, 32, 2, False, True
     else:
-        t_prec, mb, ga, g_ckpt, test_qad = "fp8", 32, 2, False, True
+        # A100 40GB (39.56 GiB HBM2e): progressive concurrency 8 -> 16 (no_grad_ckpt) -> 24 (grad_ckpt + QAD stress)!
+        if test_id == 1:
+            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 8, 4, False, False
+        elif test_id == 2:
+            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 16, 2, False, False
+        else:
+            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 24, 2, True, True
 
     print(f"\n==================== G4 TEST RUN {test_id} ====================", flush=True)
     print(f"Config: teacher={t_prec} | mb={mb}, L=512, ga={ga} ({mb*512*ga:,} tok/step) | grad_ckpt={g_ckpt} | QAD_stress={test_qad}", flush=True)

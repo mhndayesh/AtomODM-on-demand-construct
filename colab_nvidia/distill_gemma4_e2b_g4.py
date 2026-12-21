@@ -305,7 +305,7 @@ def run_g4_progressive_concurrency_tune_and_audit(args, gpu_prof: dict, corpus_o
     vram_total = gpu_prof["vram_gib"]
     vram_safe_cap = vram_total * 0.90  # 86.4 GiB on 96 GB G4
 
-    # Progressive concurrency tiers (Tier 1 -> Tier 2 -> Tier 3 -> Tier 4)
+    # Progressive concurrency tiers (Tier 1 -> Tier 2 -> Tier 3 -> Tier 4) tailored to detected GPU VRAM
     if vram_total >= 85.0:
         tiers = [
             ("tier1_mb8_ga4_nockpt",  8,  4, False),
@@ -318,7 +318,16 @@ def run_g4_progressive_concurrency_tune_and_audit(args, gpu_prof: dict, corpus_o
         tiers = [
             ("tier1_mb8_ga4_nockpt",  8,  4, False),
             ("tier2_mb16_ga2_nockpt", 16, 2, False),
-            ("tier3_mb24_ga2_ckpt",   24, 2, True),
+            ("tier3_mb24_ga2_nockpt", 24, 2, False),
+            ("tier4_mb32_ga1_ckpt",   32, 1, True),
+        ]
+    elif vram_total >= 35.0:
+        # A100 40GB (39.56 GiB HBM2e): test no_grad_ckpt scaling first (33% faster bwd!), then high-mb grad_ckpt!
+        tiers = [
+            ("tier1_mb8_ga4_nockpt",  8,  4, False),
+            ("tier2_mb16_ga2_nockpt", 16, 2, False),
+            ("tier3_mb20_ga2_nockpt", 20, 2, False),
+            ("tier4_mb24_ga2_ckpt",   24, 2, True),
         ]
     else:
         tiers = [
