@@ -33,21 +33,26 @@ import torch.nn as nn
 import torch.nn.functional as F
 from transformers import AutoTokenizer
 
-from odm_gemma4_e2b import set_e2b_student_ckpt
 from odm_gemma4_e2b_g4 import (
+    DistiLLM2ReplayBuffer,
     E2B_ANCHOR_LAYERS_5,
     FrozenInt8SharedE2BVocab,
     G4GpuMuonMonarchEngine,
     HIDDEN_E2B,
     _unwrap_hid,
+    apply_speckd_disagreement_weights,
     build_gemma4_e2b_student_g4,
     collect_g4_internal_numericals,
     compute_g4_union_taid_cakld_loss,
     detect_nvidia_gpu_profile,
     export_bitpacked_g4_int4,
+    fast_top64_only_bf16,
+    generate_e2b_student_onpolicy_batch,
     load_gemma4_e2b_teacher_g4,
     make_gemma4_e2b_specs,
     run_e2b_fast_text_forward,
+    run_teacher_max_concurrent_batched,
+    set_e2b_student_ckpt,
     TaidAlphaController,
 )
 
@@ -200,33 +205,38 @@ def pack_eval_batches(flat_t: torch.Tensor, seq_len: int, batch_size: int, max_s
     return batches
 
 
-def compute_response_weights_gpu(ids: torch.Tensor, model_hdr_ids: list[int], end_turn_id: int) -> torch.Tensor:
-    """Weights assistant answer tokens at 1.0x and user prompt tokens at 0.15x (normalized to mean 1.0)."""
-    B, L = ids.shape
-    w = torch.ones((B, L), dtype=torch.float32, device=ids.device)
-    if not model_hdr_ids:
-        return w
-    h0 = int(model_hdr_ids[0])
-    has_chat = (ids == h0).any(dim=1)
-    if not has_chat.any():
-        return w
-    ids_cpu = ids.detach().cpu().numpy()
+def compute_response_weights_cpu_np(ids_np: np.ndarray, model_hdr_ids: list[int], end_turn_id: int) -> np.ndarray:
+    """Zero-GPU-sync NumPy response mask builder (`1.0x` model response tokens, `0.15x` user prompt tokens)."""
+    B, L = ids_np.shape
     w_cpu = np.ones((B, L), dtype=np.float32)
+    if not model_hdr_ids:
+        return w_cpu
+    h0 = int(model_hdr_ids[0])
     hlen = len(model_hdr_ids)
-    for b in range(B):
-        if not bool(has_chat[b]):
+    has_h0 = (ids_np == h0).any(axis=1)
+    if not has_h0.any():
+        return w_cpu
+    hdr_arr = np.asarray(model_hdr_ids, dtype=ids_np.dtype)
+    for b in np.nonzero(has_h0)[0]:
+        row = ids_np[b]
+        # Vectorized start-of-turn detection
+        starts = np.nonzero(row[: L - hlen + 1] == h0)[0]
+        starts = [int(t) for t in starts if np.array_equal(row[t : t + hlen], hdr_arr)]
+        if not starts:
             continue
-        row = ids_cpu[b]
-        in_resp = False
-        for t in range(L):
-            if t + hlen <= L and row[t] == h0 and list(row[t : t + hlen]) == model_hdr_ids:
-                in_resp = True
-            if not in_resp:
-                w_cpu[b, t] = 0.15
-            if row[t] == end_turn_id:
-                in_resp = False
-    w = torch.from_numpy(w_cpu).to(device=ids.device)
-    return w / w.mean().clamp(min=1e-4)
+        w_cpu[b, :] = 0.15
+        ends = np.nonzero(row == end_turn_id)[0]
+        for st in starts:
+            later_ends = ends[ends > st]
+            en = int(later_ends[0]) + 1 if len(later_ends) > 0 else L
+            w_cpu[b, st:en] = 1.0
+    mean_v = max(float(w_cpu.mean()), 1e-4)
+    return w_cpu / mean_v
+
+
+def compute_response_weights_gpu(ids: torch.Tensor, model_hdr_ids: list[int], end_turn_id: int) -> torch.Tensor:
+    w_np = compute_response_weights_cpu_np(ids.detach().cpu().numpy(), model_hdr_ids, end_turn_id)
+    return torch.from_numpy(w_np).to(device=ids.device)
 
 
 @torch.no_grad()
@@ -252,9 +262,10 @@ def eval_g4_ppl_and_teacher_match(
 
         # Exact chunked Student logsumexp + target logit (0 full-262k materialization!)
         s_lse = torch.full((N,), float("-inf"), dtype=torch.float32, device="cuda")
-        for v0 in range(0, sv.num_embeddings, 16384):
-            v1 = min(sv.num_embeddings, v0 + 16384)
-            w_sub = sv.w_i8[v0:v1].to(torch.bfloat16) * sv.row_scale[v0:v1]
+        has_full = hasattr(sv, "w_bf16_full") and (sv.w_bf16_full is not None)
+        for v0 in range(0, sv.num_embeddings, 32768):
+            v1 = min(sv.num_embeddings, v0 + 32768)
+            w_sub = sv.w_bf16_full[v0:v1] if has_full else (sv.w_i8[v0:v1].to(torch.bfloat16) * sv.row_scale[v0:v1])
             z = torch.tanh(F.linear(sh_f.to(torch.bfloat16), w_sub).float() / softcap) * softcap
             s_lse = torch.logaddexp(s_lse, torch.logsumexp(z, dim=-1))
         w_tgt = sv.gather_rows_bf16(tgt)
@@ -465,9 +476,17 @@ def run_g4_full_train(args, gpu_prof: dict, corpus_obj: dict):
     teacher, sv, t_info = load_gemma4_e2b_teacher_g4(args.model_id, precision=args.teacher_precision)
     specs = make_gemma4_e2b_specs(use_fact_lora=True)
     eng = G4GpuMuonMonarchEngine(
-        specs, teacher, arena_mode=args.arena_mode,
+        specs, teacher, arena_mode=args.arena_mode, max_tokens=args.micro_batch * 512,
         lr_book=args.lr_book, lr_lens=args.lr_lens, weight_decay=args.weight_decay,
     )
+    s1b_cache = Path("cache") / f"gemma4_e2b_stage1b_st80_n{eng.total_elems}.pt"
+    if not s1b_cache.exists():
+        _log("[Stage-1B] Running 80-step Activation-Covariance Spectral Warm-Start...")
+        calib_b = pack_eval_batches(corpus_obj["train_tokens"][:65536], 512, 4, 16, int(corpus_obj["stats"]["bos_id"]))
+        eng.run_stage1b_spectral_warmstart(teacher, calib_b, steps=80)
+        eng.gpu_master_fp32.copy_(eng.cpu_master_fp32.to("cuda"))
+        eng.gpu_param_slab.copy_(eng.gpu_master_fp32.to(torch.bfloat16))
+        eng.cache_dirty = True
     s_out_ref: list[dict | None] = [None]
     student = build_gemma4_e2b_student_g4(teacher, sv, eng, out_capture_ref=s_out_ref)
     t_out_ref: list[dict | None] = [None]
@@ -482,7 +501,7 @@ def run_g4_full_train(args, gpu_prof: dict, corpus_obj: dict):
         t_hooks.append(teacher.model.layers[li].register_forward_hook(_mk(li)))
 
     cg_info = eng.capture_cuda_graphs()
-    set_student_grad_ckpt(student, bool(args.grad_ckpt))
+    set_student_grad_ckpt(student, args.grad_ckpt)
     other_params = [p for n, p in student.named_parameters() if p.requires_grad and "embed_tokens" not in n and "lm_head" not in n]
     other_opt = torch.optim.AdamW(other_params, lr=args.lr_other, weight_decay=1e-4, fused=True)
 
@@ -538,17 +557,19 @@ def run_g4_full_train(args, gpu_prof: dict, corpus_obj: dict):
                 p.grad = None
             eng.ensure_cached_35_ready()
             acc_l = 0.0
-            for _ in range(args.grad_accum):
-                starts = rng.integers(0, len(train_np) - 513, size=args.micro_batch)
-                b_np = np.stack([train_np[s : s + 512].copy() for s in starts], axis=0)
-                b_np[:, 0] = bos_id
-                ids = torch.from_numpy(b_np).to("cuda", dtype=torch.long)
-
-                t_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
-                with torch.no_grad(), torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                    _ = run_e2b_fast_text_forward(teacher, ids)
-                t_anch = dict(t_out_ref[0])
-                t_out_ref[0] = None
+            tot_s1 = args.micro_batch * args.grad_accum
+            starts = rng.integers(0, len(train_np) - 513, size=tot_s1)
+            b_all_np = np.stack([train_np[s : s + 512].copy() for s in starts], axis=0)
+            b_all_np[:, 0] = bos_id
+            all_ids_s1 = torch.from_numpy(b_all_np).to("cuda", dtype=torch.long)
+            _, t_anch_all_s1 = run_teacher_max_concurrent_batched(
+                teacher, all_ids_s1, t_out_ref, max_concurrent_seqs=args.teacher_max_concurrent
+            )
+            for ga_i in range(args.grad_accum):
+                s0 = ga_i * args.micro_batch
+                s1 = s0 + args.micro_batch
+                ids = all_ids_s1[s0:s1]
+                t_anch = {li: t_anch_all_s1[li][s0:s1] for li in E2B_ANCHOR_LAYERS_5}
 
                 s_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
@@ -566,6 +587,7 @@ def run_g4_full_train(args, gpu_prof: dict, corpus_obj: dict):
                 loss.backward()
                 acc_l += float(loss.item())
                 del ids, t_anch, loss, l_blk
+            del all_ids_s1, t_anch_all_s1
 
             eng.step_gpu_muon(max_grad_norm=args.max_grad_norm)
             torch.nn.utils.clip_grad_norm_(other_params, args.max_grad_norm)
@@ -582,8 +604,9 @@ def run_g4_full_train(args, gpu_prof: dict, corpus_obj: dict):
         stage1_done = True
 
     # ------------------------------------------------------------
-    # STAGES 2-4: Full End-to-End TAID + GPU Muon + 5-Anchor + ParetoQ/CAKLD QAD
+    # STAGES 2-4: Full End-to-End TAID + GPU Muon + 5-Anchor + DistiLLM-2 Replay + SpecKD + ParetoQ/CAKLD QAD
     # ------------------------------------------------------------
+    replay_buf = DistiLLM2ReplayBuffer(max_seqs=64)
     taid = TaidAlphaController(alpha_min=0.45, alpha_max=1.0)
     qad_start = max(1, int(round(args.steps * (1.0 - args.qad_fraction))))
     tok_per_step = args.micro_batch * 512 * args.grad_accum
@@ -613,31 +636,70 @@ def run_g4_full_train(args, gpu_prof: dict, corpus_obj: dict):
         inv_ga = 1.0 / float(args.grad_accum)
         cur_alpha = taid.alpha
 
-        for _ in range(args.grad_accum):
-            starts = rng.integers(0, len(train_np) - 513, size=args.micro_batch)
-            b_np = np.stack([train_np[s : s + 512].copy() for s in starts], axis=0)
-            b_np[:, 0] = bos_id
-            ids = torch.from_numpy(b_np).to("cuda", dtype=torch.long)
-            tok_w = compute_response_weights_gpu(ids, model_hdr_ids, end_turn_id)[:, :-1].contiguous()
+        # ------------------------------------------------------------
+        # MAX-CONCURRENT TEACHER CALL + DistiLLM-2 On-Policy Replay + SpecKD!
+        # ------------------------------------------------------------
+        total_seqs = args.micro_batch * args.grad_accum
+        starts = rng.integers(0, len(train_np) - 513, size=total_seqs)
+        b_all_np = np.stack([train_np[s : s + 512].copy() for s in starts], axis=0)
+        b_all_np[:, 0] = bos_id
+        all_ids_gpu = torch.from_numpy(b_all_np).to("cuda", dtype=torch.long)
 
-            t_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
-            with torch.no_grad(), torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                th_full = run_e2b_fast_text_forward(teacher, ids)
-            t_anch = dict(t_out_ref[0])
-            t_out_ref[0] = None
+        # Periodic KV-cached concurrent On-Policy Student rollout + DistiLLM-2 Replay Buffer!
+        did_onpol = False
+        if args.on_policy_every > 0 and (step % args.on_policy_every == 0):
+            # Generate fresh concurrent KV-cached rollout on `[min(8, mb), 256 -> 512]` and push into replay buffer!
+            n_gen = min(8, args.micro_batch)
+            prompts = all_ids_gpu[-n_gen:, :256].contiguous()
+            gen_seqs = generate_e2b_student_onpolicy_batch(student, eng, prompts, gen_len=256, temp=0.8)
+            replay_buf.push(gen_seqs)
+            all_ids_gpu[-n_gen:] = gen_seqs
+            did_onpol = True
+            del prompts, gen_seqs
+        elif len(replay_buf) >= 8 and (step % 10 == 0):
+            n_rep = min(8, args.micro_batch)
+            rep_seqs = replay_buf.sample(n_rep, device="cuda")
+            if rep_seqs is not None:
+                all_ids_gpu[-n_rep:] = rep_seqs
+                did_onpol = True
+
+        # ONE FAT MAX-CONCURRENT TEACHER FORWARD + ONE FAT MONOTONIC-BF16 TEACHER TOP-64 across all `ga * mb` sequences!
+        all_tok_w_gpu = torch.from_numpy(
+            compute_response_weights_cpu_np(b_all_np, model_hdr_ids, end_turn_id)[:, :-1].copy()
+        ).to("cuda", non_blocking=True)
+        th_all, t_anch_all = run_teacher_max_concurrent_batched(
+            teacher, all_ids_gpu, t_out_ref, max_concurrent_seqs=args.teacher_max_concurrent
+        )
+        t_topi_all = fast_top64_only_bf16(sv, th_all[:, :-1, :].reshape(-1, HIDDEN_E2B), k=64).view(total_seqs, 511, 64)
+
+        for ga_i in range(args.grad_accum):
+            s0 = ga_i * args.micro_batch
+            s1 = s0 + args.micro_batch
+            ids = all_ids_gpu[s0:s1]
+            th_full = th_all[s0:s1]
+            t_topi_mb = t_topi_all[s0:s1]
+            t_anch = {li: t_anch_all[li][s0:s1] for li in E2B_ANCHOR_LAYERS_5}
+            tok_w = all_tok_w_gpu[s0:s1]
 
             s_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 sh_full = run_e2b_fast_text_forward(student, ids)
+                if did_onpol and (ga_i == args.grad_accum - 1):
+                    tok_w = apply_speckd_disagreement_weights(sh_full[:, :-1, :], th_full[:, :-1, :], sv, base_weights=tok_w)
                 l_kl, fkl_v, conf_v, _ = compute_g4_union_taid_cakld_loss(
                     sh_full[:, :-1, :], th_full[:, :-1, :], sv,
-                    tok_weights=tok_w, taid_alpha=cur_alpha, use_cakld=in_qad, temp=args.temp,
+                    tok_weights=tok_w, precomputed_t_topi=t_topi_mb,
+                    taid_alpha=cur_alpha, use_cakld=in_qad, temp=args.temp,
                 )
                 l_hid = torch.tensor(0.0, device="cuda", dtype=torch.float32)
                 for li in E2B_ANCHOR_LAYERS_5:
                     sh_b, th_b = s_out_ref[0][li].float(), t_anch[li].float()
-                    l_hid = l_hid + (1.0 - F.cosine_similarity(sh_b, th_b, dim=-1)).mean()
-                l_hid = l_hid / float(len(E2B_ANCHOR_LAYERS_5))
+                    l_cs = (1.0 - F.cosine_similarity(sh_b, th_b, dim=-1)).mean()
+                    rms = th_b.pow(2).mean(dim=-1, keepdim=True).sqrt().clamp(min=1e-4)
+                    l_hb = F.smooth_l1_loss(sh_b / rms, th_b / rms, beta=0.5)
+                    w_l = 1.5 if li in (13, 14, 34) else 1.0
+                    l_hid = l_hid + w_l * (l_cs + 0.5 * l_hb)
+                l_hid = l_hid / 6.5
                 loss = (l_kl + args.w_hid * l_hid) * inv_ga
             s_out_ref[0] = None
             loss.backward()
@@ -646,7 +708,8 @@ def run_g4_full_train(args, gpu_prof: dict, corpus_obj: dict):
             acc_fkl += fkl_v * inv_ga
             acc_hid += float(l_hid.item()) * inv_ga
             acc_conf += conf_v * inv_ga
-            del ids, tok_w, th_full, sh_full, t_anch, loss, l_kl, l_hid
+            del ids, tok_w, th_full, t_topi_mb, sh_full, t_anch, loss, l_kl, l_hid
+        del all_ids_gpu, all_tok_w_gpu, th_all, t_topi_all, t_anch_all
 
         taid.update(acc_fkl, progress=prog)
         eng.step_gpu_muon(max_grad_norm=args.max_grad_norm)
@@ -774,8 +837,7 @@ def main():
     p.add_argument("--model_id", type=str, default="google/gemma-4-E2B-it")
     p.add_argument("--teacher_precision", choices=["bf16", "fp8"], default="bf16")
     p.add_argument("--arena_mode", choices=["cached_35", "rolling_3slot"], default=gpu_prof["recommended_arena_mode"])
-    p.add_argument("--grad_ckpt", action="store_true", default=gpu_prof["recommended_grad_ckpt"])
-    p.add_argument("--no_grad_ckpt", dest="grad_ckpt", action="store_false")
+    p.add_argument("--grad_ckpt", type=str, default="zone2_only", choices=["none", "zone2_only", "all"])
 
     p.add_argument("--micro_batch", type=int, default=gpu_prof["recommended_micro_batch"])
     p.add_argument("--grad_accum", type=int, default=gpu_prof["recommended_grad_accum"])
@@ -793,6 +855,8 @@ def main():
     p.add_argument("--w_hid", type=float, default=0.15)
     p.add_argument("--qad_fraction", type=float, default=0.25)
     p.add_argument("--qad_clip_gamma", type=float, default=0.92)
+    p.add_argument("--on_policy_every", type=int, default=25)
+    p.add_argument("--teacher_max_concurrent", type=int, default=32)
 
     p.add_argument("--log_every", type=int, default=25)
     p.add_argument("--eval_every", type=int, default=200)

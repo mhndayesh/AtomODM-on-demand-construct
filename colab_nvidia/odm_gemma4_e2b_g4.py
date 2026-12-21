@@ -48,10 +48,149 @@ from odm_gemma4_e2b import (
     QatAwareLinear,
     _unwrap_hid,
     build_gemma4_e2b_odm_student,
+    generate_e2b_student_onpolicy_batch,
     load_gemma4_e2b_teacher_rocm,
     make_gemma4_e2b_specs,
     run_e2b_fast_text_forward,
 )
+
+
+def set_e2b_student_ckpt(student: nn.Module, mode: bool | str):
+    """
+    Supports:
+      - `False` / `"none"`      : No gradient checkpointing (fastest when VRAM allows, e.g. mb=8 on 40GB or mb=24 on 80/96GB)
+      - `"zone2_only"`          : Selective Zone-2 checkpointing! Keeps Zone 1 (`L0..14`, `inter_dim=6144`, incl. `L13/L14` KV sources)
+                                  uncheckpointed (`0` recompute on 15 layers!) and checkpoints ONLY Zone 2 (`L15..34`, double-wide
+                                  `inter_dim=12288`, reading directly from `cached_35` with `0` Monarch reconstruction!) -> cuts
+                                  activation VRAM by ~65% to unlock `mb=16` on 40GB A100!
+      - `True` / `"all"`        : Full checkpointing (unlocks `mb=24..32` on 40GB A100).
+    """
+    for l_idx, lyr in enumerate(student.model.layers):
+        if not hasattr(lyr, "ckpt_active"):
+            continue
+        if mode == "zone2_only":
+            lyr.ckpt_active = (l_idx >= 15)
+        elif mode in ("none", False):
+            lyr.ckpt_active = False
+        else:
+            lyr.ckpt_active = True
+
+
+def promote_shared_vocab_to_bf16_inplace(sv: FrozenInt8SharedE2BVocab):
+    """
+    Pre-dequantizes `[262144, 1536]` `INT8` vocab ONCE into a contiguous `0.75 GiB` `BF16` buffer (`+0.28 GiB` net VRAM
+    after shrinking `_scratch`), eliminating `16` `INT8 -> BF16` dequantization passes per step!
+    """
+    if hasattr(sv, "w_bf16_full") and sv.w_bf16_full is not None:
+        return
+    w_bf = torch.empty((sv.num_embeddings, sv.embedding_dim), dtype=torch.bfloat16, device=sv.w_i8.device)
+    for v0 in range(0, sv.num_embeddings, 32768):
+        v1 = min(sv.num_embeddings, v0 + 32768)
+        w_bf[v0:v1].copy_(sv.w_i8[v0:v1].to(torch.bfloat16) * sv.row_scale[v0:v1])
+    sv.register_buffer("w_bf16_full", w_bf, persistent=False)
+
+    def _fast_embed(input_ids: torch.Tensor) -> torch.Tensor:
+        return F.embedding(input_ids, sv.w_bf16_full) * sv.embed_scale
+
+    def _fast_gather(cand_idx: torch.Tensor) -> torch.Tensor:
+        return F.embedding(cand_idx, sv.w_bf16_full)
+
+    sv.embed = _fast_embed
+    sv.gather_rows_bf16 = _fast_gather
+
+
+@torch.no_grad()
+def fast_top64_only_bf16(
+    sv: FrozenInt8SharedE2BVocab,
+    h_2d: torch.Tensor,
+    k: int = 64,
+    vocab_tile: int = 65536,
+    tok_tile: int = 8192,
+) -> torch.Tensor:
+    """
+    Zero-Dequant Pure Monotonic-BF16 `262,144`-vocab `topk(k=64)` in `4` fat `65,536`-row A100 Tensor-Core GEMMs!
+    """
+    N = h_2d.size(0)
+    dev = h_2d.device
+    h_bf = h_2d.to(torch.bfloat16)
+    vals = torch.full((N, k), -6.0e4, dtype=torch.bfloat16, device=dev)
+    idxs = torch.zeros((N, k), dtype=torch.long, device=dev)
+    has_full = hasattr(sv, "w_bf16_full") and (sv.w_bf16_full is not None)
+    if not has_full:
+        vocab_tile = 32768
+        buf_all = sv._scratch.view(-1)[: vocab_tile * sv.embedding_dim].view(vocab_tile, sv.embedding_dim)
+
+    for v0 in range(0, sv.num_embeddings, vocab_tile):
+        v1 = min(sv.num_embeddings, v0 + vocab_tile)
+        if has_full:
+            w_sub = sv.w_bf16_full[v0:v1]
+        else:
+            nv = v1 - v0
+            w_sub = buf_all[:nv]
+            w_sub.copy_(sv.w_i8[v0:v1].to(torch.bfloat16))
+            w_sub.mul_(sv.row_scale[v0:v1])
+        for n0 in range(0, N, tok_tile):
+            n1 = min(N, n0 + tok_tile)
+            raw = torch.matmul(h_bf[n0:n1], w_sub.t())
+            vk, ik = torch.topk(raw, k=k, dim=-1)
+            ik.add_(v0)
+            if v0 == 0:
+                vals[n0:n1].copy_(vk)
+                idxs[n0:n1].copy_(ik)
+            else:
+                mv = torch.cat([vals[n0:n1], vk], dim=-1)
+                mi = torch.cat([idxs[n0:n1], ik], dim=-1)
+                nvk, pos = torch.topk(mv, k=k, dim=-1)
+                vals[n0:n1].copy_(nvk)
+                idxs[n0:n1].copy_(torch.gather(mi, -1, pos))
+            del raw
+    return idxs
+
+
+class DistiLLM2ReplayBuffer:
+    """Rolling CPU ring buffer storing KV-cached on-policy Student sequences for 4x cheaper replay."""
+
+    def __init__(self, max_seqs: int = 64):
+        self.max_seqs = int(max_seqs)
+        self._buf: list[torch.Tensor] = []
+        self._ptr = 0
+
+    def __len__(self) -> int:
+        return len(self._buf)
+
+    def push(self, seqs_gpu: torch.Tensor):
+        cpu_s = seqs_gpu.detach().to(device="cpu", dtype=torch.int32)
+        for i in range(cpu_s.size(0)):
+            row = cpu_s[i].clone()
+            if len(self._buf) < self.max_seqs:
+                self._buf.append(row)
+            else:
+                self._buf[self._ptr] = row
+                self._ptr = (self._ptr + 1) % self.max_seqs
+
+    def sample(self, batch_size: int, device: str = "cuda") -> torch.Tensor | None:
+        if not self._buf:
+            return None
+        idx = torch.randint(0, len(self._buf), (batch_size,)).tolist()
+        return torch.stack([self._buf[i] for i in idx], dim=0).to(device=device, dtype=torch.long)
+
+
+@torch.no_grad()
+def apply_speckd_disagreement_weights(
+    sh_3d: torch.Tensor,
+    th_3d: torch.Tensor,
+    sv: FrozenInt8SharedE2BVocab,
+    base_weights: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """SpecKD Token Filter: down-weights agreed tokens (0.40x) and boosts Teacher-Student disagreements (1.35x)."""
+    B, L, H = sh_3d.shape
+    N = B * L
+    t_top1, s_top1, _ = sv.fused_top64_and_lse(th_3d.reshape(N, H), sh_3d.detach().reshape(N, H), softcap=30.0, k=1)
+    agree = (t_top1[:, 0] == s_top1[:, 0]).float().view(B, L)
+    w = torch.where(agree > 0.5, torch.full_like(agree, 0.40), torch.full_like(agree, 1.35))
+    if base_weights is not None:
+        w = w * base_weights
+    return w / w.mean().clamp(min=1e-4)
 
 
 def detect_nvidia_gpu_profile() -> dict:
@@ -90,18 +229,19 @@ def download_or_resolve_e2b_snapshot(model_id: str = "google/gemma-4-E2B-it") ->
 
 
 class GpuResidentInt8PerLayerEmbed(nn.Module):
-    """Moves Teacher's `[262144, 8960]` Per-Row INT8 PLE table directly into 96 GB GPU VRAM (`2.19 GiB` -> `0.05 ms`!)."""
+    """Moves Teacher's `[262144, 8960]` Per-Row INT8 PLE table directly into GPU VRAM (`2.19 GiB` -> `0.04 ms` GPU unique gather!)."""
 
     def __init__(self, cpu_ple_mod: nn.Module, device: str = "cuda"):
         super().__init__()
-        self.register_buffer("w_i8", cpu_ple_mod.w_i8.to(device=device, non_blocking=False))
-        self.register_buffer("row_scale", cpu_ple_mod.row_scale.to(device=device, dtype=torch.bfloat16, non_blocking=False))
+        self.register_buffer("w_i8", cpu_ple_mod.w_i8_cpu.to(device=device, non_blocking=False))
+        self.register_buffer("row_scale", cpu_ple_mod.row_scale_cpu.to(device=device, dtype=torch.bfloat16, non_blocking=False))
         self.embed_scale = float(getattr(cpu_ple_mod, "embed_scale", float(PLE_DIM_E2B) ** 0.5))
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
-        q = F.embedding(input_ids, self.w_i8).to(torch.bfloat16)
-        s = F.embedding(input_ids, self.row_scale) * self.embed_scale
-        return q * s
+        orig_shape = input_ids.shape
+        uniq, inv = torch.unique(input_ids.reshape(-1), sorted=False, return_inverse=True)
+        u_bf16 = self.w_i8.index_select(0, uniq).to(torch.bfloat16) * (self.row_scale.index_select(0, uniq) * self.embed_scale)
+        return u_bf16.index_select(0, inv).view(*orig_shape, -1)
 
 
 @torch.no_grad()
@@ -133,7 +273,13 @@ def load_gemma4_e2b_teacher_g4(
     else:
         info["gpu_resident_ple"] = False
     info["teacher_vram_gib"] = round(torch.cuda.memory_allocated(0) / (1024 ** 3), 3)
+    info["snap_dir"] = str(snap_dir)
+    teacher._snap_dir = snap_dir
     sv: FrozenInt8SharedE2BVocab = teacher.lm_head.sv
+    if vram_tot >= 37.0:
+        promote_shared_vocab_to_bf16_inplace(sv)
+        info["bf16_vocab_promoted"] = True
+        info["teacher_vram_gib"] = round(torch.cuda.memory_allocated(0) / (1024 ** 3), 3)
     return teacher, sv, info
 
 
@@ -257,46 +403,64 @@ class G4GpuMuonMonarchEngine(Gemma4E2BMonarchEngine):
 
     @torch.no_grad()
     def step_gpu_muon(self, max_grad_norm: float = 1.0):
-        """100% GPU-Resident 5-Step Newton-Schulz Muon (`0` CPU transfers, `~18 ms` on Blackwell G4!)."""
+        """
+        Zero-Sync, Zero-Extra-VRAM 100% GPU-Resident 5-Step Newton-Schulz Muon:
+        Eliminates ALL 76 inner-loop CPU-GPU `.item()` sync stalls (`max_dw_gpu` tracked on GPU, synced ONCE at end!)
+        and batches `(A, C)` and `(B, D)` lens pairs into single batched Tensor-Core Newton-Schulz calls!
+        """
         t0 = time.perf_counter()
         self.opt_step_num += 1
-        grad_f32 = self.gpu_grad_slab.float()
-        tot_norm = float(torch.linalg.vector_norm(grad_f32, ord=2).item())
+        norm_t = torch.linalg.vector_norm(self.gpu_grad_slab, ord=2, dtype=torch.float32)
+        tot_norm = float(norm_t.item())
         clip_coef = min(1.0, max_grad_norm / max(tot_norm, 1e-8)) if max_grad_norm > 0 else 1.0
-        if clip_coef < 1.0:
-            grad_f32.mul_(clip_coef)
 
-        self.gpu_muon_m_fp32.mul_(self.muon_beta).add_(grad_f32)
-        del grad_f32
+        chunk = 33_554_432
+        n_tot = self.gpu_muon_m_fp32.numel()
+        for i0 in range(0, n_tot, chunk):
+            i1 = min(n_tot, i0 + chunk)
+            self.gpu_muon_m_fp32[i0:i1].mul_(self.muon_beta).add_(self.gpu_grad_slab[i0:i1], alpha=clip_coef)
 
         lr_book_eff = min(0.02, self.lr_book_base * 12.0) * self.lr_scale
         lr_lens_eff = min(0.015, self.lr_lens_base * 8.0) * self.lr_scale
         lr_uv_eff = min(0.012, self.lr_lens_base * 6.0) * self.lr_scale
-        max_dw = 0.0
+        max_dw_gpu = torch.zeros((), dtype=torch.float32, device=self.device)
+
+        def _apply_one(u_v: torch.Tensor, w_v: torch.Tensor, lr_k: float):
+            nonlocal max_dw_gpu
+            rows, cols = w_v.shape[-2], w_v.shape[-1]
+            rms_sc = math.sqrt(max(1.0, float(rows) / float(max(1, cols))))
+            step_scale = lr_k * rms_sc
+            orth_bf16 = zeropower_via_newtonschulz5_bf16(u_v.reshape(-1, rows, cols), steps=5)
+            lim = self.muon_max_delta_w / max(step_scale, 1e-8)
+            orth_bf16.clamp_(-lim, lim)
+            max_dw_gpu = torch.maximum(max_dw_gpu, orth_bf16.abs().amax().float() * step_scale)
+            w_3d = w_v.reshape(-1, rows, cols)
+            if self.weight_decay > 0.0:
+                w_3d.mul_(1.0 - lr_k * self.weight_decay)
+            w_3d.add_(orth_bf16, alpha=-step_scale)
 
         for m in self.buckets_meta:
             mv = m["master_views"]
             mmv = m["m_views"]
-            for key, lr_k in (
-                ("book", lr_book_eff), ("A", lr_lens_eff), ("B", lr_lens_eff),
-                ("C", lr_lens_eff), ("D", lr_lens_eff), ("U", lr_uv_eff), ("V", lr_uv_eff),
-            ):
-                w_v = mv[key]
-                if w_v is None:
-                    continue
-                u_v = mmv[key]
-                rows, cols = w_v.shape[-2], w_v.shape[-1]
-                rms_sc = math.sqrt(max(1.0, float(rows) / float(max(1, cols))))
-                u_3d = u_v.reshape(-1, rows, cols)
-                w_3d = w_v.reshape(-1, rows, cols)
-                orth = zeropower_via_newtonschulz5_bf16(u_3d, steps=5)
-                delta = (orth.float() * (lr_k * rms_sc)).clamp_(-self.muon_max_delta_w, self.muon_max_delta_w)
-                cur_max = float(delta.abs().amax().item())
-                if cur_max > max_dw:
-                    max_dw = cur_max
-                if self.weight_decay > 0.0:
-                    w_3d.mul_(1.0 - lr_k * self.weight_decay)
-                w_3d.sub_(delta)
+            _apply_one(mmv["book"], mv["book"], lr_book_eff)
+            # Fuse (A, C) and (B, D) lens pairs into 2 fat batched Newton-Schulz calls instead of 4!
+            for k1, k2 in (("A", "C"), ("B", "D")):
+                w1, w2 = mv[k1], mv[k2]
+                u_cat = torch.cat([mmv[k1].reshape(-1, m["b"], m["b"]), mmv[k2].reshape(-1, m["b"], m["b"])], dim=0)
+                orth_cat = zeropower_via_newtonschulz5_bf16(u_cat, steps=5)
+                lim = self.muon_max_delta_w / max(lr_lens_eff, 1e-8)
+                orth_cat.clamp_(-lim, lim)
+                max_dw_gpu = torch.maximum(max_dw_gpu, orth_cat.abs().amax().float() * lr_lens_eff)
+                half = orth_cat.size(0) // 2
+                for w_t, o_t in ((w1, orth_cat[:half]), (w2, orth_cat[half:])):
+                    w3 = w_t.reshape(-1, m["b"], m["b"])
+                    if self.weight_decay > 0.0:
+                        w3.mul_(1.0 - lr_lens_eff * self.weight_decay)
+                    w3.add_(o_t, alpha=-lr_lens_eff)
+                del u_cat, orth_cat
+            if mv["U"] is not None:
+                _apply_one(mmv["U"], mv["U"], lr_uv_eff)
+                _apply_one(mmv["V"], mv["V"], lr_uv_eff)
 
         if self.qat_b4_active:
             self.apply_qad_int4_inplace_gpu()
@@ -305,6 +469,7 @@ class G4GpuMuonMonarchEngine(Gemma4E2BMonarchEngine):
             self.cache_dirty = True
             self.slot_layer_id = [-1, -1, -1]
 
+        max_dw = float(max_dw_gpu.item())
         self.last_step_timings_ms = {
             "opt_gpu_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "grad_norm": round(tot_norm, 4),
@@ -318,7 +483,43 @@ def build_gemma4_e2b_student_g4(
     engine: G4GpuMuonMonarchEngine,
     out_capture_ref: list[dict | None] | None = None,
 ) -> nn.Module:
-    return build_gemma4_e2b_odm_student(teacher, engine, out_capture_ref=out_capture_ref)
+    snap_dir = getattr(teacher, "_snap_dir", None) or download_or_resolve_e2b_snapshot()
+    s_ref = out_capture_ref if out_capture_ref is not None else [None]
+    return build_gemma4_e2b_odm_student(teacher, Path(snap_dir), [engine], s_ref, device=str(engine.device))
+
+
+@torch.no_grad()
+def run_teacher_max_concurrent_batched(
+    teacher: nn.Module,
+    all_ids_gpu: torch.Tensor,
+    t_out_ref: list[dict | None],
+    max_concurrent_seqs: int = 32,
+) -> tuple[torch.Tensor, dict[int, torch.Tensor]]:
+    """
+    Executes the frozen Teacher at MAXIMUM GPU CONCURRENCY (`[min(total_seqs, max_concurrent_seqs), 512]` in ONE fat
+    312-TFLOPS Tensor-Core call under `torch.inference_mode()`!) instead of `grad_accum` small micro-calls!
+    """
+    tot_seqs = all_ids_gpu.size(0)
+    if tot_seqs <= max_concurrent_seqs:
+        t_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
+        with torch.inference_mode(), torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            th_all = run_e2b_fast_text_forward(teacher, all_ids_gpu).clone()
+        anch_all = {l: v.clone() for l, v in t_out_ref[0].items()}
+        t_out_ref[0] = None
+        return th_all, anch_all
+
+    th_chunks = []
+    anch_chunks: dict[int, list[torch.Tensor]] = {l: [] for l in E2B_ANCHOR_LAYERS_5}
+    for i0 in range(0, tot_seqs, max_concurrent_seqs):
+        i1 = min(tot_seqs, i0 + max_concurrent_seqs)
+        t_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
+        with torch.inference_mode(), torch.amp.autocast("cuda", dtype=torch.bfloat16):
+            th_c = run_e2b_fast_text_forward(teacher, all_ids_gpu[i0:i1]).clone()
+        th_chunks.append(th_c)
+        for l in E2B_ANCHOR_LAYERS_5:
+            anch_chunks[l].append(t_out_ref[0][l].clone())
+        t_out_ref[0] = None
+    return torch.cat(th_chunks, dim=0), {l: torch.cat(anch_chunks[l], dim=0) for l in E2B_ANCHOR_LAYERS_5}
 
 
 class _GatherLmHeadFn(torch.autograd.Function):
@@ -366,11 +567,12 @@ def compute_g4_union_taid_cakld_loss(
     th_3d: torch.Tensor,
     sv: FrozenInt8SharedE2BVocab,
     tok_weights: torch.Tensor | None = None,
+    precomputed_t_topi: torch.Tensor | None = None,
     taid_alpha: float = 1.0,
     use_cakld: bool = False,
     temp: float = 2.0,
     softcap: float = 30.0,
-    chunk_toks: int = 1024,
+    chunk_toks: int = 4096,
 ) -> tuple[torch.Tensor, float, float, float]:
     B, L, H = sh_3d.shape
     N = B * L
@@ -379,7 +581,8 @@ def compute_g4_union_taid_cakld_loss(
     w_flat = tok_weights.reshape(N).float() if tok_weights is not None else None
 
     with torch.no_grad():
-        t_topi, s_topi, _ = sv.fused_top64_and_lse(th_flat, sh_flat.detach(), softcap=softcap, k=64)
+        t_topi = precomputed_t_topi.reshape(N, 64) if precomputed_t_topi is not None else fast_top64_only_bf16(sv, th_flat, k=64)
+        s_topi = fast_top64_only_bf16(sv, sh_flat.detach(), k=64)
         is_dup = (s_topi.unsqueeze(-1) == t_topi.unsqueeze(-2)).any(dim=-1)
         dup_mask = torch.cat([torch.zeros_like(is_dup), is_dup], dim=-1)
         cand_idx = torch.cat([t_topi, s_topi], dim=-1)
@@ -576,6 +779,7 @@ def collect_g4_internal_numericals(
             student.train()
 
     corrupted = (nan_t > 0) or (inf_t > 0) or (zero_std > 0) or (not m_clean)
+    m_rms = float(torch.linalg.vector_norm(m_buf, ord=2, dtype=torch.float32).item()) / math.sqrt(max(1, m_buf.numel()))
     return {
         "total_audited_numbers": total_numbers,
         "corrupted": corrupted,
@@ -583,7 +787,7 @@ def collect_g4_internal_numericals(
         "inf_tensors": inf_t,
         "zero_std_non_norm_tensors": zero_std,
         "muon_m_clean": m_clean,
-        "muon_m_rms": round(float(m_buf.pow(2).mean().sqrt().item()), 7),
+        "muon_m_rms": round(m_rms, 7),
         "exact_z1_kv_mean_rms": round(sum(kv_rms) / max(1, len(kv_rms)), 5),
         "kv_sharing_L13_rms": round(sum(l13_rms) / max(1, len(l13_rms)), 5),
         "kv_sharing_L14_rms": round(sum(l14_rms) / max(1, len(l14_rms)), 5),

@@ -27,7 +27,6 @@ for d in (str(ROOT_DIR), str(COLAB_DIR)):
     if d not in sys.path:
         sys.path.insert(0, d)
 
-from odm_gemma4_e2b import set_e2b_student_ckpt, load_bitpacked_gemma4_e2b_int4
 from odm_gemma4_e2b_g4 import (
     E2B_ANCHOR_LAYERS_5,
     G4GpuMuonMonarchEngine,
@@ -36,13 +35,16 @@ from odm_gemma4_e2b_g4 import (
     compute_g4_union_taid_cakld_loss,
     detect_nvidia_gpu_profile,
     export_bitpacked_g4_int4,
+    fast_top64_only_bf16,
     load_gemma4_e2b_teacher_g4,
     make_gemma4_e2b_specs,
     run_e2b_fast_text_forward,
+    run_teacher_max_concurrent_batched,
+    set_e2b_student_ckpt,
     TaidAlphaController,
 )
 from distill_gemma4_e2b_g4 import (
-    compute_response_weights_gpu,
+    compute_response_weights_cpu_np,
     eval_g4_ppl_and_teacher_match,
     pack_eval_batches,
     prepare_or_load_g4_e2b_corpus,
@@ -65,19 +67,22 @@ def run_single_test_stage(test_id: int, corpus_path: Path, out_dir: Path) -> dic
     t_fast = "fp8" if gpu_prof.get("supports_fp8", False) else "bf16"
     if vram_tot >= 70.0:
         if test_id == 1:
-            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 16, 2, False, False
+            t_prec, mb, ga, g_ckpt, test_qad, t_conc = "bf16", 16, 2, False, False, 32
         elif test_id == 2:
-            t_prec, mb, ga, g_ckpt, test_qad = t_fast, 24, 2, False, False
+            t_prec, mb, ga, g_ckpt, test_qad, t_conc = t_fast, 24, 2, False, False, 48
         else:
-            t_prec, mb, ga, g_ckpt, test_qad = t_fast, 32, 2, False, True
+            t_prec, mb, ga, g_ckpt, test_qad, t_conc = t_fast, 32, 2, False, True, 64
     else:
-        # A100 40GB (39.56 GiB HBM2e): progressive concurrency 8 -> 16 (no_grad_ckpt) -> 24 (grad_ckpt + QAD stress)!
+        # A100 40GB (39.5 GiB HBM2e):
+        # Test 1: mb=8,  ga=4, ckpt="none",       t_conc=16 (baseline 4,665.6 tok/s @ 36.37 GiB)
+        # Test 2: mb=16, ga=2, ckpt="zone2_only", t_conc=32 (5,405.7 tok/s @ 35.14 GiB)
+        # Test 3: mb=32, ga=1, ckpt="all",        t_conc=32 (ONE single ga=1 16,384-tok pass + zero-sync Muon + BF16 vocab + ParetoQ/CAKLD QAD stress!)
         if test_id == 1:
-            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 8, 4, False, False
+            t_prec, mb, ga, g_ckpt, test_qad, t_conc = "bf16", 8, 4, "none", False, 16
         elif test_id == 2:
-            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 16, 2, False, False
+            t_prec, mb, ga, g_ckpt, test_qad, t_conc = "bf16", 16, 2, "zone2_only", False, 32
         else:
-            t_prec, mb, ga, g_ckpt, test_qad = "bf16", 24, 2, True, True
+            t_prec, mb, ga, g_ckpt, test_qad, t_conc = "bf16", 32, 1, "all", True, 32
 
     print(f"\n==================== G4 TEST RUN {test_id} ====================", flush=True)
     print(f"Config: teacher={t_prec} | mb={mb}, L=512, ga={ga} ({mb*512*ga:,} tok/step) | grad_ckpt={g_ckpt} | QAD_stress={test_qad}", flush=True)
@@ -88,6 +93,16 @@ def run_single_test_stage(test_id: int, corpus_path: Path, out_dir: Path) -> dic
     teacher, sv, t_info = load_gemma4_e2b_teacher_g4("google/gemma-4-E2B-it", precision=t_prec)
     specs = make_gemma4_e2b_specs(use_fact_lora=True)
     eng = G4GpuMuonMonarchEngine(specs, teacher, arena_mode="cached_35", max_tokens=mb * 512)
+
+    # Run Stage-1B Activation-Covariance Spectral Warm-Start ONCE (cached to disk in ~15s -> 0.2s on reuse!)
+    s1b_cache = Path("cache") / f"gemma4_e2b_stage1b_st80_n{eng.total_elems}.pt"
+    if not s1b_cache.exists():
+        print("[Stage-1B] Running 80-step Activation-Covariance Spectral Warm-Start (one-time ~15s)...", flush=True)
+        calib_b = pack_eval_batches(corpus["train_tokens"][:65536], 512, 4, 16, bos_id)
+        eng.run_stage1b_spectral_warmstart(teacher, calib_b, steps=80)
+        eng.gpu_master_fp32.copy_(eng.cpu_master_fp32.to("cuda"))
+        eng.gpu_param_slab.copy_(eng.gpu_master_fp32.to(torch.bfloat16))
+        eng.cache_dirty = True
     s_out_ref = [None]
     student = build_gemma4_e2b_student_g4(teacher, sv, eng, out_capture_ref=s_out_ref)
     t_out_ref = [None]
@@ -104,7 +119,7 @@ def run_single_test_stage(test_id: int, corpus_path: Path, out_dir: Path) -> dic
     # In Test 1, verify CUDA-Graph vs Eager bit-exactness (`0.00000000` diff!)
     graph_vs_eager_max_diff = 0.0
     if test_id == 1:
-        eng._construct_single_layer_eager(0, eng.W_cache_35[0], eng.ws_1, eng.ws_2, eng.ws_3)
+        eng._construct_into_slot_eager(0, eng.W_cache_35[0], eng.ws_1, eng.ws_2, eng.ws_3)
         eager_q0 = eng.W_cache_35[0]["q"].clone()
         cg_info = eng.capture_cuda_graphs()
         eng.cache_dirty = True
@@ -155,22 +170,31 @@ def run_single_test_stage(test_id: int, corpus_path: Path, out_dir: Path) -> dic
         acc_loss, acc_fkl, acc_hid = 0.0, 0.0, 0.0
         inv_ga = 1.0 / float(ga)
 
-        for _ in range(ga):
-            starts = rng.integers(0, len(train_np) - 513, size=mb)
-            b_np = np.stack([train_np[s : s + 512].copy() for s in starts], axis=0)
-            b_np[:, 0] = bos_id
-            ids = torch.from_numpy(b_np).to("cuda", dtype=torch.long)
-            tok_w = compute_response_weights_gpu(ids, model_hdr_ids, end_turn_id)[:, :-1].contiguous()
+        # 1. MAX-CONCURRENT BATCHED TEACHER CALL (`[min(ga*mb, t_conc), 512]` in ONE fat Tensor-Core call!)
+        tot_seqs = mb * ga
+        starts = rng.integers(0, len(train_np) - 513, size=tot_seqs)
+        b_all_np = np.stack([train_np[s : s + 512].copy() for s in starts], axis=0)
+        b_all_np[:, 0] = bos_id
+        all_tok_w_gpu = torch.from_numpy(
+            compute_response_weights_cpu_np(b_all_np, model_hdr_ids, end_turn_id)[:, :-1].copy()
+        ).to("cuda", non_blocking=True)
+        all_ids_gpu = torch.from_numpy(b_all_np).to("cuda", dtype=torch.long)
 
-            torch.cuda.synchronize()
-            tt0 = time.perf_counter()
-            t_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
-            with torch.no_grad(), torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                th_full = run_e2b_fast_text_forward(teacher, ids)
-            torch.cuda.synchronize()
-            t_f_ms += (time.perf_counter() - tt0) * 1000.0
-            t_anch = dict(t_out_ref[0])
-            t_out_ref[0] = None
+        torch.cuda.synchronize()
+        tt0 = time.perf_counter()
+        th_all, t_anch_all = run_teacher_max_concurrent_batched(teacher, all_ids_gpu, t_out_ref, max_concurrent_seqs=t_conc)
+        t_topi_all = fast_top64_only_bf16(sv, th_all[:, :-1, :].reshape(-1, 1536), k=64).view(tot_seqs, 511, 64)
+        torch.cuda.synchronize()
+        t_f_ms = (time.perf_counter() - tt0) * 1000.0
+
+        for ga_i in range(ga):
+            s0 = ga_i * mb
+            s1 = s0 + mb
+            ids = all_ids_gpu[s0:s1]
+            th_full = th_all[s0:s1]
+            t_topi_mb = t_topi_all[s0:s1]
+            t_anch = {li: t_anch_all[li][s0:s1] for li in E2B_ANCHOR_LAYERS_5}
+            tok_w = all_tok_w_gpu[s0:s1]
 
             ts0 = time.perf_counter()
             s_out_ref[0] = {l: None for l in E2B_ANCHOR_LAYERS_5}
@@ -183,9 +207,18 @@ def run_single_test_stage(test_id: int, corpus_path: Path, out_dir: Path) -> dic
             with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                 l_kl, fkl_v, _, _ = compute_g4_union_taid_cakld_loss(
                     sh_full[:, :-1, :], th_full[:, :-1, :], sv,
-                    tok_weights=tok_w, taid_alpha=taid.alpha, use_cakld=eng.qat_b4_active, temp=2.0,
+                    tok_weights=tok_w, precomputed_t_topi=t_topi_mb,
+                    taid_alpha=taid.alpha, use_cakld=eng.qat_b4_active, temp=2.0,
                 )
-                l_hid = sum((1.0 - F.cosine_similarity(s_out_ref[0][li].float(), t_anch[li].float(), dim=-1)).mean() for li in E2B_ANCHOR_LAYERS_5) / 5.0
+                l_hid = torch.tensor(0.0, device="cuda", dtype=torch.float32)
+                for li in E2B_ANCHOR_LAYERS_5:
+                    sh_b, th_b = s_out_ref[0][li].float(), t_anch[li].float()
+                    l_cs = (1.0 - F.cosine_similarity(sh_b, th_b, dim=-1)).mean()
+                    rms = th_b.pow(2).mean(dim=-1, keepdim=True).sqrt().clamp(min=1e-4)
+                    l_hb = F.smooth_l1_loss(sh_b / rms, th_b / rms, beta=0.5)
+                    w_l = 1.5 if li in (13, 14, 34) else 1.0
+                    l_hid = l_hid + w_l * (l_cs + 0.5 * l_hb)
+                l_hid = l_hid / 6.5
                 loss = (l_kl + 0.15 * l_hid) * inv_ga
             torch.cuda.synchronize()
             kl_ms += (time.perf_counter() - tk0) * 1000.0
@@ -199,7 +232,8 @@ def run_single_test_stage(test_id: int, corpus_path: Path, out_dir: Path) -> dic
             acc_loss += float(loss.item())
             acc_fkl += fkl_v * inv_ga
             acc_hid += float(l_hid.item()) * inv_ga
-            del ids, tok_w, th_full, sh_full, t_anch, loss, l_kl, l_hid
+            del ids, tok_w, th_full, t_topi_mb, sh_full, t_anch, loss, l_kl, l_hid
+        del all_ids_gpu, all_tok_w_gpu, th_all, t_topi_all, t_anch_all
 
         taid.update(acc_fkl, progress=step / float(n_steps))
         eng.step_gpu_muon(max_grad_norm=1.0)
