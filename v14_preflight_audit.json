@@ -1,0 +1,31 @@
+{
+  "footprint_mb": {
+    "qkv_mb": 11.29,
+    "o_mb": 7.15,
+    "gu_mb": 40.0,
+    "dn_mb": 20.94,
+    "body_32layers_mb": 79.38,
+    "tied_embed_mb": 90.0,
+    "norms_mb": 0.12,
+    "total_standalone_mb": 169.5
+  },
+  "init_layer_rms": {
+    "L0": 0.0835,
+    "L15": 1.3119,
+    "L31": 2.4105
+  },
+  "chunked_ce_parity": {
+    "ce_diff": 4.76837158203125e-07,
+    "z_diff": 0.0,
+    "h_grad_cos": 1.0,
+    "w_grad_cos": 0.9999980926513672
+  },
+  "step2_grad_norms_count": 36,
+  "step2_dead_params": 0,
+  "reload_bf16_exact_diff": 0.0,
+  "hip_graph_b1_parity": "32/32",
+  "hip_graph_b1_tok_s": 71.4,
+  "hip_graph_b1_vram_gib": 8.208,
+  "hip_graph_b16_tok_s": 665.0,
+  "hip_graph_b16_vram_gib": 8.534
+}

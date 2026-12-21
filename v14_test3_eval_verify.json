@@ -1,0 +1,105 @@
+{
+  "ckpt": "C:\\Users\\mhnda\\.gemini\\antigravity\\scratch\\rlan_benchmark\\checkpoints\\v14_standalone_pretrain\\v14_test3_2gpu_1k.pt",
+  "disk_mb": 169.63,
+  "reload_5dom": {
+    "geomean_ppl": 48.911,
+    "domains": {
+      "fineweb": 209.806,
+      "cosmopedia": 183.688,
+      "smoltalk": 47.637,
+      "opencode": 15.378,
+      "openmath": 9.915
+    }
+  },
+  "xray": {
+    "layer_rms": {
+      "L0": 0.4003,
+      "L7": 1.829,
+      "L15": 2.9383,
+      "L23": 4.1266,
+      "L31": 5.499,
+      "min": 0.4003,
+      "max": 5.499
+    },
+    "logit_stats": {
+      "max_abs": 9.938,
+      "std": 2.135,
+      "finite": true
+    },
+    "mix_stats": {
+      "qkv": {
+        "alpha_l2_mean": 0.9959,
+        "alpha_layer_std": 0.3796,
+        "beta_l2_mean": 1.1656,
+        "dA_rms": 0.0303,
+        "C_rms": 0.02832
+      },
+      "o": {
+        "alpha_l2_mean": 1.0073,
+        "alpha_layer_std": 0.4104,
+        "beta_l2_mean": 1.1262,
+        "dA_rms": 0.01601,
+        "C_rms": 0.02371
+      },
+      "gu": {
+        "alpha_l2_mean": 1.0372,
+        "alpha_layer_std": 0.4217,
+        "beta_l2_mean": 0.785,
+        "dA_rms": 0.01948,
+        "C_rms": 0.01468
+      },
+      "dn": {
+        "alpha_l2_mean": 1.0923,
+        "alpha_layer_std": 0.4683,
+        "beta_l2_mean": 0.9423,
+        "dA_rms": 0.01494,
+        "C_rms": 0.01653
+      }
+    },
+    "svd_contrib_ratio": {
+      "gu": {
+        "L0": 0.0311,
+        "L15": 0.0905,
+        "L31": 0.1184
+      },
+      "dn": {
+        "L0": 0.1224,
+        "L15": 0.3109,
+        "L31": 0.2127
+      }
+    },
+    "param_norms": {
+      "final_norm": 30.443,
+      "embed_tokens.weight": 191.459,
+      "qkv_bank.bases": 71.703,
+      "gu_bank.bases": 126.433,
+      "gu_bank.U": 33.089,
+      "gu_bank.V": 17.537
+    },
+    "param_health": {
+      "total_params": 88929984,
+      "nan": 0,
+      "inf": 0
+    }
+  },
+  "hip_b1_tok_s": 65.9,
+  "hip_standalone_vram_gib": 0.839,
+  "samples": [
+    {
+      "prompt": "The capital of France is",
+      "output": "The capital of France is the first largest of the largest of the largest of the largest of the largest of the largest of the largest of the two of the two of the two of the two of the two of the two of the two of the two of the two of the two of the two of the two of the two of the two of"
+    },
+    {
+      "prompt": "def is_palindrome(text):\n",
+      "output": "def is_palindrome(text):\n\nif __name__ == \"__main__\":\n    main()\n```\n\n### Explanation\n1. **Reading**: The function `find_string` is a list of integers `find_string` that returns `find_string` and returns `find_string` that returns `find_string` and returns"
+    },
+    {
+      "prompt": "To solve 3x + 5 = 20, first",
+      "output": "To solve 3x + 5 = 20, first = 20, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10"
+    },
+    {
+      "prompt": "Water boils at 100 degrees Celsius because",
+      "output": "Water boils at 100 degrees Celsius because the 1000s is 1000s.\n\nThe 1000s is 1000s.\n\nThe 1000s is 1000s.\n\nThe 1000s is 1000"
+    }
+  ]
+}
