@@ -288,4 +288,39 @@
 - **V12 (`odm_gemma4_e2b.py`, `distill_gemma4_e2b.py`):** Pivoted local Dual RX 9070 XT training to **`google/gemma-4-E2B-it`** (`35` layers → **`381.82 MB` Group-64 `INT4` `.pt`, `21.12×` smaller** than `8,060.24 MB` non-vocab Teacher) so both GPUs run 100% Zero-P2P Exact-DDP (`0 ms` pipeline bubble) under a `45.0 GiB` Win32 Job-Object RAM cap:
   - Dropped `4.375 GiB` unigram PLE from the Student (`0`-VRAM `2.19 GiB` Shared-RAM `INT8` table for the Teacher), kept built-in Context-PLE (`20.92 MB` `INT4`), and protected all `15` Zone-1 `1-KV-head` `(k_proj, v_proj)` including KV-sharing sources `L13` & `L14` (`7.17 MB` `INT4`).
   - Eliminated the `5,987 ms` ROCm masked-SDPA backward bottleneck by aligning `L = 512 == sliding_window` (`100%` mask-free `is_causal=True` Flash/SDPA), paired Per-Channel RDNA4 `FP8` Teacher (`209.7 TFLOPS`, `2.335 GiB`) with `rolling_3slot` (`[prev, curr, next]`) async prefetch + `70` HIP Graphs + monotonic raw-`BF16` `262k` `topk` + sharded C++ `AdamW(fused=True)`, lifting Dual-GPU speed **`467 → 2,415.7 tok/s` steady (`2,422 tok/s` peak, `5.19×`)** at `9.35 / 8.93 GiB` VRAM and `39.35 GiB` RAM with **`0.0` cross-GPU drift** across `752,491,776` numbers.
-  - Catalogue of every bug, bottleneck, and fix from `V1` through `V12` recorded in [ISSUES_AND_FIXES_V1_TO_V12.md](ISSUES_AND_FIXES_V1_TO_V12.md).
+  - Catalogue of every bug, bottleneck, and fix from `V1` through `V13` recorded in [ISSUES_AND_FIXES_V1_TO_V12.md](ISSUES_AND_FIXES_V1_TO_V12.md).
+
+---
+
+## 13. V13 Full `144.18M`-Token `Gemma-4-E2B` A100 Convergence (`85.06%` `262k` Top-5) & Qualitative Capacity Diagnosis
+
+- **100% GPU-Resident Zero-Cache NVIDIA Port (`colab_nvidia/odm_gemma4_e2b_g4.py`, `distill_gemma4_e2b_g4.py`):**
+  - Co-located `BF16` Teacher, GPU-resident `INT8` PLE (`0.04 ms` gather), pre-dequantized `0.75 GiB` `BF16` `262k` shared vocab, `cached_35` (`3.36 GiB`, `70` CUDA Graphs), pure-`BF16` Top-64 Union-KL (`533 → 140.8 ms`), and zero-sync fused-lens GPU 5-step Newton-Schulz Muon (`365 → 191 ms`) inside **`28.82 / 39.49 GiB` VRAM** on a single `A100-SXM4-40GB`, reaching **`6,041 tok/s` peak (`5,954` w/ live QAD, `5,560` w/ on-policy GKD, `5,257` w/ live 4-bit QAD — `2.65×` faster than Dual RX 9070 XT)**.
+  - Solved Colab's detached-subprocess idle timeout via **Multi-Kernel WebSocket `Keepalive v3`** (executing 1-ms pings across all `3/3` active kernels including `Untitled2.ipynb`'s primary `/api/sessions` kernel every `115–145s`), completing `4,400` steps (`144.18M` tokens across all 12 domains + `4.92M` Stage-1) in `7h 43m` with zero disconnects.
+- **Final Verified Unpacked `381.83 MB` `INT4` Results (`v13.0`, `c01ca9c`):**
+  - **`57.644` 10-Domain GeoMean PPL (`L=512`, `0.000` disk-reload diff) / `50.750` (`L=1024`, beating V12's `51.899`)**, **`85.06%` Top-5 / `63.08%` Top-1 (`63.13%` peak) `262k`-vocab Teacher match**, `4.20` `OpenCode`, `6.25` `OpenMath`, `960.2` (`L=512`) / `701.1` (`L=1024`) OOD `WikiText-2` (`77.76%` Top-5), and `18/18` clean `752,491,776`-number audits.
+- **5-Prompt Concurrent 2-GPU Duel (`eval_gemma4_e2b_5prompt_duel.py`, `584001d`):**
+  - `381.83 MB` V13 Student ran **`2×` faster** than the `8,060 MB` Teacher (`131–140 tok/s` vs `68.4 tok/s`), reproduced clean Python (`is_palindrome` with `re.sub` + `[::-1]`) and Markdown/LaTeX structure, **but exposed the `21×` hard-assigned `INT4` capacity wall** on 2-variable algebra (`S+L=40, 3S+5L=156`) and world-knowledge explanations (`"blue color of the sun"`, `"The Mind is the Mind"`).
+
+---
+
+## 14. Branch 14 (`ODM V14` Hypothesis): Pure-`BF16` Shared Master Base Sets + Per-Layer Learned Functional Reconstruction (`FuncGen`)
+
+- **Core Hypothesis (User Insight):** Instead of squeezing 35 layers into hard-assigned `INT4` books (where 4-bit rounding noise on a shared book echoes across every layer using it, and layers cannot blend across books), store a small bank of **high-precision shared Master Base Sets** (`K = 3` in pure `BF16`, zero quantization) plus **per-layer learned functions** `f_l(B_1, B_2, B_3)` that reproduce full-precision `BF16` layers on the spot (`0` dense layers stored on disk or persistently in VRAM).
+- **Phase 1 `[PROVED]` — Pure Mathematical & Capacity Stress-Test (`bench_funcgen_math_stress.py`, `funcgen_math_stress_results.json`):**
+  1. **Stress Test 1 (32-Layer Weight Matrix & Singular-Value Spectrum Reconstruction, `16.0 MB` Dense `BF16` Target):**
+     - `A. V13 Hard 4-Book INT4` (`0.80 MB`, `20.1×`): `rel_err = 0.5288 | cos = 0.8482 | sv_err = 0.1382 | 0.756 ms/L`
+     - `B. 3-Base BF16 Soft-Mix` (`2.02 MB`, `7.9×`): **`rel_err = 0.4495 | cos = 0.8931 | sv_err = 0.1019 | 0.759 ms/L`** (`-15.0%` error, `-26.3%` spectral error at identical build latency!)
+     - `C. 3-Base BF16 Soft-Mix + Elementwise Nonlinearity (silu/sin)` (`2.04 MB`, `7.8×`): `rel_err = 0.4490 | cos = 0.8934 | sv_err = 0.1015` (tiny `0.0005` gain because weights have small `std ~ 0.04` where `silu`/`sin` are nearly linear — confirming cross-base soft mixing + high base precision are the dominant levers!).
+     - `D. Iso-MB Control: 6-Base INT8 Soft-Mix` (`2.09 MB`, `7.7×`): `rel_err = 0.4223 | cos = 0.9064 | sv_err = 0.0922` (proves `2×` more `INT8` bases beats `BF16` at identical MB; user chose to validate **Pure `BF16` only** first in Phase 2).
+  2. **Stress Test 2 (12-Layer High-Entropy Random Fact Capacity — `4,096` Uncompressible Facts):**
+     - `A. V13 Hard 4-Book INT4`: `45.26%` exact recall (`1,854 / 4,096`) — reproduces V13's exact capacity wall!
+     - `B/C/D (3-Base BF16 / 6-Base INT8 Soft-Mix)`: **`100.00%` exact recall (`4,096 / 4,096`)**, `0` NaN/Inf!
+  3. **ROCm Systems Catch During Phase 1:** `torch.einsum("k,kij->ij")` and 1D-vector `torch.matmul([K], [K, 262144])` hit slow unfused ROCm/GEMV fallbacks; replacing with fused broadcast multiply-sum `(a_w * B_all).sum(dim=0)` restored **`0.759 ms/layer`** build speed.
+- **Phase 2 `[VERIFIED WIN]` — Pure-`BF16` Controlled Shootout on `HuggingFaceTB/SmolLM2-360M-Instruct` (`32` uniform layers, `630.0 MB` dense `BF16` layers, [bench_smollm2_bf16_funcgen.py](bench_smollm2_bf16_funcgen.py), [smollm2_360m_bf16_funcgen_results.json](smollm2_360m_bf16_funcgen_results.json)):**
+  - **Teacher Baseline (`630.0 MB` `BF16` layers):** `5-Domain GeoMean PPL = 4.95` (`smoltalk = 3.35`, `opencode = 2.65`, `openmath = 2.91`, `cosmopedia = 6.77`, `fineweb = 17.02`).
+  - **Arm 1 (`hard_4book_bf16`, `88.90 MB`, `7.09×` smaller — 4 hard-assigned `BF16` books):**
+    - `Step 100`: `1,054.14` PPL (`26.68%` Top-5) → `Step 250`: `150.55` PPL (`50.52%` Top-5) → **`Step 500` (`4.1M` toks, disk-reloaded on-the-spot `88.90 MB`): `74.150` PPL (`37.15%` Top-1 / `59.33%` Top-5)** (`smoltalk = 74.07`, `opencode = 18.98`, `openmath = 16.26`, `cosmopedia = 262.30`, `fineweb = 373.95`; `6,211 tok/s`).
+  - **Arm 2 (`soft_3base_bf16`, `70.15 MB`, `8.98×` smaller — `21.1%` SMALLER than Arm 1! — ONLY `3` shared `BF16` Master Base Sets + `32` per-layer learned soft-mix functions `(α_l, β_l)`):**
+    - `Step 100`: **`731.27` PPL (`-30.6%` lower!)** (`30.77%` Top-5) → `Step 250`: **`123.49` PPL (`-18.0%` lower!)** (`52.89%` Top-5) → **`Step 500` (`4.1M` toks, disk-reloaded on-the-spot `70.15 MB`, `0.001` diff!): `64.549` PPL (`-12.95%` LOWER PPL WITH `21.1%` LESS MEMORY!! `38.20%` Top-1 / `61.13%` Top-5)**, beating Arm 1 across **ALL 5 domains (`smoltalk = 61.12 [-17.5%]`, `opencode = 15.81 [-16.7%]`, `openmath = 14.54 [-10.6%]`, `cosmopedia = 228.50 [-12.9%]`, `fineweb = 349.06 [-6.6%]`; `5,396 tok/s`)**!
+  - **Key Scientific Conclusion (`ODM V14` Locked Upgrade):** Replacing hard-assigned layer-to-book partitions (`L0..7 → B0`) with **continuous per-layer learned soft-mix functions `(α_l, β_l)` over all shared high-precision `BF16` Master Base Sets** simultaneously **shrinks model size (`-21.1%`) AND improves accuracy (`-13.0%` PPL across all domains)** with **`0.001` exact disk-to-on-the-spot reload parity** and zero dense layers stored on disk. Ready for Phase 3 full-scale `BF16` training on `SmolLM3-3B` or `Gemma-4-E2B`.

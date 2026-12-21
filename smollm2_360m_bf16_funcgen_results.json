@@ -1,0 +1,129 @@
+{
+  "model": "HuggingFaceTB/SmolLM2-360M-Instruct",
+  "teacher_eval": {
+    "geomean_ppl": 4.95,
+    "top1_pct": 100.0,
+    "top5_pct": 100.0,
+    "domains": {
+      "smoltalk": 3.352,
+      "opencode": 2.645,
+      "openmath": 2.912,
+      "cosmopedia": 6.765,
+      "fineweb": 17.021
+    }
+  },
+  "teacher_samples": [
+    "```python\ndef is_palindrome(text):\n    \"\"\"Check if a given text is a palindrome ignoring spaces and case.\"\"\"\n    # Convert to lowercase and remove non-alphanumeric characters\n    cleaned_text = ''.join(e for e in text if e.isalnum()).lower()\n    \n    # Compare the cleaned text with its reverse\n    return cleaned_text == cleaned_text[::-1]\n```\n\nExample usage:\n\n```python\nprint(is_palindrome(\"A man, a plan, a canal: Panama\"))  # True",
+    "To find out how many large cups were sold, we need to divide the total number of large cups sold (40) by the price per large cup ($5).\n\n40 / $5 = 8\n\nSo, the coffee shop sold 8 large cups.",
+    "The sky appears blue during the day because of a phenomenon called Rayleigh scattering, which is caused by sunlight passing through Earth's atmosphere and being scattered by tiny molecules such as nitrogen and oxygen. This scattering process reduces the amount of shorter wavelengths of light like violet and blue that reach our eyes, allowing longer wavelengths to dominate and giving the sky its characteristic blue color.",
+    "Hmmm... I'm not sure if I can provide an accurate answer to this question. As a machine learning model, my knowledge base may be based on various datasets, but it's unlikely that I have access to the specific weights of pounds of steel and feathers. However, I can tell you that in general terms, the weight of something depends on its mass and density. \n\nPounds of steel would likely weigh more than pounds of feathers because steel has a higher density (or mass per unit volume) compared to feathers. Density is calculated as mass divided by volume. So, for example"
+  ],
+  "arm1_hard_4book_bf16": {
+    "label": "arm1_hard_4book_bf16",
+    "num_bases": 4,
+    "soft_mix": false,
+    "disk_pt_mb": 88.9,
+    "compression_vs_630mb_dense_x": 7.09,
+    "warmstart": {
+      "warmstart_sec": 24.96,
+      "cos_after": {
+        "qkv": 0.4837,
+        "o": 0.4542,
+        "gu": 0.3984,
+        "dn": 0.4151
+      }
+    },
+    "step0_eval": {
+      "geomean_ppl": 23818528.876,
+      "top1_pct": 0.01,
+      "top5_pct": 0.08,
+      "domains": {
+        "smoltalk": 26205294.274,
+        "opencode": 28698458.392,
+        "openmath": 12859773.869,
+        "cosmopedia": 44407459.174,
+        "fineweb": 17849982.932
+      }
+    },
+    "final_reloaded_eval": {
+      "geomean_ppl": 74.15,
+      "top1_pct": 37.15,
+      "top5_pct": 59.33,
+      "domains": {
+        "smoltalk": 74.067,
+        "opencode": 18.981,
+        "openmath": 16.255,
+        "cosmopedia": 262.298,
+        "fineweb": 373.954
+      }
+    },
+    "train_sec": 659.43,
+    "avg_tok_per_sec": 6211.4,
+    "prompts": [
+      "Write a short Python function `is_palindrome(text)` that ignores spaces and case.",
+      "A coffee shop sells small cups for $3 and large cups for $5. They sold 40 cups total and made $156. How many large cups did they sell? Show steps.",
+      "Explain in 3 simple sentences why the sky looks blue during the day.",
+      "Which is heavier: a pound of steel or a pound of feathers, and why?"
+    ],
+    "samples": [
+      "To find the following functions:\n\n```python\ndef is_str(string):\n    if char in string.\n\n    Returns:\n        return s\n\n# Example usage:\ndef get_unique_words(s):\n    \"\"\"\n    Returns the longest palindromes of the given text.\n    \n    Args:\n    - The input string to be sorted.\n    \n    Returns:\n    str: The path to the file.\n    \n    :param str: The string contains the lowercase string.\n    :return: The string containing the shortest line.\n    \"\"\"\n    # Remove the length of the longest palindromes",
+      "To find the number of books in the bag is 200 feet. The total number of books have three different colors that can be divided by 8000 square per day. \n\nThe total number of ways to choose 10 books from each other marbles (190) = 170000 + 10000 = 100000000000000000000000000000000000000000",
+      "To find the total number of books from the first two students to be the same number of books. The second question is:\n\nThe answer is 1000 and then she has 2000 + 50 = 6000.\n\nIn this case, we need to write the average value of the smallest possible answer.\n\nFor example, the number of ways to calculate the sum of the digits that can be expressed as the original number of each other.\n\nThe total number of books will be used for the numbers, which is not only",
+      "To find the number of flowers from the square, we can use the same color of the colors. The total number of books in the bag's weight, the number of marbles must be divided by 10.\n\nThe first three-digit numbers that have the largest possible length of the smallest possible number of each row. The number of ways to choose 2 + 3 = 15 + 6 + 4 = 8.\n\nSo, the sum of the squares of the two sides of the number of balls, so the total number of the digits is $1"
+    ]
+  },
+  "arm2_soft_3base_bf16": {
+    "label": "arm2_soft_3base_bf16",
+    "num_bases": 3,
+    "soft_mix": true,
+    "disk_pt_mb": 70.15,
+    "compression_vs_630mb_dense_x": 8.98,
+    "warmstart": {
+      "warmstart_sec": 27.77,
+      "cos_after": {
+        "qkv": 0.4252,
+        "o": 0.395,
+        "gu": 0.3434,
+        "dn": 0.3597
+      }
+    },
+    "step0_eval": {
+      "geomean_ppl": 312712961.268,
+      "top1_pct": 0.0,
+      "top5_pct": 0.01,
+      "domains": {
+        "smoltalk": 297764679.132,
+        "opencode": 303414889.416,
+        "openmath": 485165195.41,
+        "cosmopedia": 268744239.496,
+        "fineweb": 253857815.995
+      }
+    },
+    "final_reloaded_eval": {
+      "geomean_ppl": 64.549,
+      "top1_pct": 38.2,
+      "top5_pct": 61.13,
+      "domains": {
+        "smoltalk": 61.12,
+        "opencode": 15.811,
+        "openmath": 14.539,
+        "cosmopedia": 228.5,
+        "fineweb": 349.055
+      }
+    },
+    "train_sec": 759.13,
+    "avg_tok_per_sec": 5395.7,
+    "prompts": [
+      "Write a short Python function `is_palindrome(text)` that ignores spaces and case.",
+      "A coffee shop sells small cups for $3 and large cups for $5. They sold 40 cups total and made $156. How many large cups did they sell? Show steps.",
+      "Explain in 3 simple sentences why the sky looks blue during the day.",
+      "Which is heavier: a pound of steel or a pound of feathers, and why?"
+    ],
+    "samples": [
+      "To find the given text to be a palindrome, where each word is a palindrome, return a palindrome. The first palindrome has been found in the same length of the palindrome. If there are no palindrome, it should have any palindrome or palindrome.\n\nYour code should be used as follows:\n\n\n```python\ndef get_palindrome(s):\n    if s == s: s s s s s s s s s s s s s s s s s s s s s s s s s",
+      "To find the top of the price of the cost per hour to purchase the sale of dollars. The total sales costs is $2000$.\n\nThe total amount of the total number of bags will be 7.\n\nThe total amount of 20 pounds of 20% of the total amount of 200.\n\nSince each digit is 10000 is 10000000000000000000000000000000000",
+      "To find the first step-by-step step:\n\n\n- The second sentence is a single sentence that can be used to check if it's exactly one of the sentence. \n\nThe sentence is a sentence sentence sentence, which could contain any sentence or sentence.\n\nYour answer should be a sentence sentence and sentence sentence using sentence sentence. For example, you'll need to write a sentence sentence sentence sentence as sentence as sentence. This sentence is a sentence sentence sentence sentence sentences, sentence sentences, sentence sentences, sentences, sentences, sentences, sentences, sentences, sentences, sentences, sentences,",
+      "To find the right triangle with the left side length. The second line contains 10 feet to be red, which can be formed in the area of the top-hand side. If the smallest possible value is $n$ is equal to the center of the circle.\n\nThe height of the rectangle is the square root of the two sides of the area of the cube is 25.\n\nThe area of the squares of the area of the area is 346 - 10 = 190 \\]\n\nThe area of the area is 1"
+    ]
+  }
+}

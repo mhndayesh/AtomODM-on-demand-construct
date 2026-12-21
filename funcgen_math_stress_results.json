@@ -1,0 +1,78 @@
+{
+  "stress_1_matrix": {
+    "A_hard_4book_int4 (V13)": {
+      "stored_mb": 0.797,
+      "compression_vs_bf16_x": 20.08,
+      "rel_frob_err": 0.5288,
+      "mean_cosine": 0.8482,
+      "top32_sv_rel_err": 0.1382,
+      "build_ms_per_layer": 0.756,
+      "train_sec": 16.34,
+      "nan_or_inf": false
+    },
+    "B_3base_bf16_linear": {
+      "stored_mb": 2.016,
+      "compression_vs_bf16_x": 7.94,
+      "rel_frob_err": 0.4495,
+      "mean_cosine": 0.8931,
+      "top32_sv_rel_err": 0.1019,
+      "build_ms_per_layer": 0.759,
+      "train_sec": 12.53,
+      "nan_or_inf": false
+    },
+    "C_3base_bf16_nonlin (User Idea)": {
+      "stored_mb": 2.039,
+      "compression_vs_bf16_x": 7.85,
+      "rel_frob_err": 0.449,
+      "mean_cosine": 0.8934,
+      "top32_sv_rel_err": 0.1015,
+      "build_ms_per_layer": 0.825,
+      "train_sec": 15.57,
+      "nan_or_inf": false
+    },
+    "D_6base_int8_nonlin (Iso-MB)": {
+      "stored_mb": 2.087,
+      "compression_vs_bf16_x": 7.67,
+      "rel_frob_err": 0.4223,
+      "mean_cosine": 0.9064,
+      "top32_sv_rel_err": 0.0922,
+      "build_ms_per_layer": 0.81,
+      "train_sec": 15.59,
+      "nan_or_inf": false
+    }
+  },
+  "stress_2_shannon_facts": {
+    "A_hard_4book_int4 (V13)": {
+      "layer_stored_mb": 1.195,
+      "compression_vs_bf16_x": 8.47,
+      "val_token_acc_pct": 77.01,
+      "exact_fact_acc_pct": 45.26,
+      "facts_memorized_per_mb": 1551.1,
+      "train_sec": 31.58
+    },
+    "B_3base_bf16_linear": {
+      "layer_stored_mb": 3.112,
+      "compression_vs_bf16_x": 3.25,
+      "val_token_acc_pct": 100.0,
+      "exact_fact_acc_pct": 100.0,
+      "facts_memorized_per_mb": 1316.2,
+      "train_sec": 34.31
+    },
+    "C_3base_bf16_nonlin (User Idea)": {
+      "layer_stored_mb": 3.142,
+      "compression_vs_bf16_x": 3.22,
+      "val_token_acc_pct": 100.0,
+      "exact_fact_acc_pct": 100.0,
+      "facts_memorized_per_mb": 1303.8,
+      "train_sec": 44.55
+    },
+    "D_6base_int8_nonlin (Iso-MB)": {
+      "layer_stored_mb": 3.221,
+      "compression_vs_bf16_x": 3.14,
+      "val_token_acc_pct": 100.0,
+      "exact_fact_acc_pct": 100.0,
+      "facts_memorized_per_mb": 1271.6,
+      "train_sec": 45.33
+    }
+  }
+}
