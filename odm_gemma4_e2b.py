@@ -2504,6 +2504,17 @@ def export_bitpacked_gemma4_e2b_int4(out_path: Path, engine: Gemma4E2BMonarchEng
     }
 
 
+def _unpack_e2b_any_int4_g64(packed_tuple: tuple) -> torch.Tensor:
+    packed_u8, sc_bf16, shp = packed_tuple
+    if sc_bf16.ndim == 1:
+        # V13 G4/A100 layout: `packed = q_u8[:, 0::2] | (q_u8[:, 1::2] << 4)`, 1D `sc_bf16`
+        lo = (packed_u8 & 0x0F).to(torch.int16) - 8
+        hi = ((packed_u8 >> 4) & 0x0F).to(torch.int16) - 8
+        q_f = torch.stack([lo, hi], dim=-1).reshape(-1, 64).float()
+        return (q_f * sc_bf16.float().unsqueeze(1)).reshape(shp)
+    return unpack_int4_g64_tensor(packed_tuple, device="cpu", dtype=torch.float32)
+
+
 @torch.no_grad()
 def load_bitpacked_gemma4_e2b_int4(ckpt_path: Path, engine: Gemma4E2BMonarchEngine, student: nn.Module) -> dict:
     payload = torch.load(ckpt_path, map_location="cpu", weights_only=True)
@@ -2513,14 +2524,14 @@ def load_bitpacked_gemma4_e2b_int4(ckpt_path: Path, engine: Gemma4E2BMonarchEngi
         src = pb[m["name"]]
         for k in ("book", "A", "B", "C", "D", "U", "V"):
             if cmv[k] is not None and k in src:
-                cmv[k].copy_(unpack_int4_g64_tensor(src[k], device="cpu", dtype=torch.float32))
+                cmv[k].copy_(_unpack_e2b_any_int4_g64(src[k]))
     engine.cpu_param_out_bf16.copy_(engine.cpu_master_fp32)
     engine._copy_cpu_bf16_to_gpu_slab(engine.cpu_param_out_bf16)
 
     named = dict(student.named_parameters())
     for n, pk_tup in payload["qat_linears_int4"].items():
         if n in named and named[n].requires_grad:
-            named[n].data.copy_(unpack_int4_g64_tensor(pk_tup, device="cpu", dtype=torch.float32).to(named[n].device))
+            named[n].data.copy_(_unpack_e2b_any_int4_g64(pk_tup).to(named[n].device))
     for n, tb in payload["norms_bf16"].items():
         if n in named and named[n].requires_grad:
             named[n].data.copy_(tb.float().to(named[n].device))
