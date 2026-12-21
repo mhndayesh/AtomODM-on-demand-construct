@@ -31,8 +31,12 @@ GEMMA4_QAT_REPO = "google/gemma-4-12B-it-qat-w4a16-ct"
 
 
 def get_hf_token() -> str | None:
-    p = Path(r"C:\projects\api\hf.txt")
-    return os.environ.get("HF_TOKEN") or (p.read_text(encoding="utf-8").strip() if p.exists() else None)
+    if os.environ.get("HF_TOKEN"):
+        return os.environ["HF_TOKEN"].strip()
+    for p in (Path(r"C:\projects\api\hf.txt"), Path.home() / ".cache" / "huggingface" / "token"):
+        if p.exists():
+            return p.read_text(encoding="utf-8").strip()
+    return None
 
 
 def _doc_sha256(s: str) -> bytes:

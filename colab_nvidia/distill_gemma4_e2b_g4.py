@@ -86,7 +86,33 @@ def prepare_or_load_g4_e2b_corpus(
     """
     if cache_path.exists():
         print(f"[Data] Loading cached E2B corpus from {cache_path}...", flush=True)
-        return torch.load(cache_path, map_location="cpu", weights_only=True)
+        obj = torch.load(cache_path, map_location="cpu", weights_only=True)
+        if "train_flat" in obj and "train_tokens" not in obj:
+            obj["train_tokens"] = obj["train_flat"]
+        return obj
+
+    # Full 100% 12-Domain Dataset Mode (`142,882,208` tokens across all 14 specialized SOTA Parquet shards + 10 val domains + WikiText-2 OOD!)
+    if target_train_tokens >= 100_000_000:
+        from odm_gemma4_e2b_g4 import download_or_resolve_e2b_snapshot
+        from distill_gemma4_e2b import prepare_or_load_e2b_clean_corpus
+        print("[Data] Building FULL 100% 12-Domain SOTA Distillation Dataset (14 Parquet shards -> ~142.88M clean E2B tokens + 10 val domains + WikiText-2 OOD)...", flush=True)
+        snap_dir = download_or_resolve_e2b_snapshot(model_id)
+        full_cache_dir = cache_path.parent
+        full_cache_dir.mkdir(parents=True, exist_ok=True)
+        tr_flat, val_doms, wt2_val, meta = prepare_or_load_e2b_clean_corpus(full_cache_dir, snap_dir=snap_dir)
+        # Clean intermediate 12B unstripped cache (`sota_12domain_gemma4.pt`) to keep disk spacious
+        raw_12b = full_cache_dir / "sota_12domain_gemma4.pt"
+        if raw_12b.exists() and (full_cache_dir / "sota_12domain_gemma4_e2b.pt").exists():
+            raw_12b.unlink()
+        built_p = full_cache_dir / "sota_12domain_gemma4_e2b.pt"
+        if built_p != cache_path and built_p.exists():
+            os.replace(built_p, cache_path)
+        return {
+            "train_tokens": tr_flat,
+            "val_domains": val_doms,
+            "wikitext2_val": wt2_val,
+            "stats": meta,
+        }
 
     from datasets import load_dataset
 
@@ -841,10 +867,10 @@ def main():
 
     p.add_argument("--micro_batch", type=int, default=gpu_prof["recommended_micro_batch"])
     p.add_argument("--grad_accum", type=int, default=gpu_prof["recommended_grad_accum"])
-    p.add_argument("--stage1_steps", type=int, default=200)
-    p.add_argument("--steps", type=int, default=2200)
-    p.add_argument("--warmup_steps", type=int, default=100)
-    p.add_argument("--target_train_tokens", type=int, default=80_000_000)
+    p.add_argument("--stage1_steps", type=int, default=150)
+    p.add_argument("--steps", type=int, default=4400)
+    p.add_argument("--warmup_steps", type=int, default=150)
+    p.add_argument("--target_train_tokens", type=int, default=143_000_000)
 
     p.add_argument("--lr_book", type=float, default=2.0e-4)
     p.add_argument("--lr_lens", type=float, default=4.5e-4)
