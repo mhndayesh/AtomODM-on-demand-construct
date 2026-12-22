@@ -156,13 +156,18 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_m
   2. **Held-out multi-domain PPL & Top-1 / Top-5 accuracy** on unseen validation text.
   3. **Resource focus:** Iterate only on the active Pure-`BF16` V14 architecture; retired baselines live in `archive/`.
 
-## Active V14 Standalone Pure-`BF16` Pretraining & Inference Recipe (V3b — `22,716 tok/s`)
-- **Active Root Files Only (retired V1–V13 scripts archived in `archive/`):**
-  - Model & Vector-First HIP-Graph Inference: `odm_v14_standalone.py`, `odm_v14_standalone_v2.py`, `odm_v14_standalone_v3.py`
-  - Pretrainer (`22.7k tok/s`, Dual-GPU Exact-DDP, `8.89 GiB` VRAM, `45 GiB` Job-Object RAM cap): `pretrain_v14_standalone_v3.py` (with shared helpers in `pretrain_v14_standalone.py`)
-  - Evaluation & Audit: `eval_v14_standalone.py`, `audit_v14_standalone.py`, `pack_v14_full_dataset.py`
-- **Mandatory V3b Flags & Rules:**
+## Active V14 Standalone Pure-`BF16` Pretraining, Chat SFT & Auto-Switching Inference Recipe (`V3b` — `24.5k–26.0k tok/s`)
+- **Active Root Files Only (retired V1–V13 scripts & early test JSONs archived in `archive/`):**
+  - Model & Auto-Switching On-Demand Inference: `odm_v14_standalone.py`, `odm_v14_standalone_v2.py`, `odm_v14_standalone_v3.py`
+  - Pretrainer & Masked Chat SFT (`24.5k–26.0k tok/s`, Dual-GPU Exact-DDP, `8.70–8.89 GiB` VRAM, `45 GiB` Job-Object RAM cap): `pretrain_v14_standalone_v3.py`, `sft_v14_chat.py` (with shared helpers in `pretrain_v14_standalone.py`)
+  - Evaluation, Benchmarking & Audit: `eval_v14_standalone.py`, `eval_v14_vs_smollm2_10chat.py`, `bench_v14_vs_hfsmol_inference.py`, `audit_v14_standalone.py`, `pack_v14_full_dataset.py`
+- **Mandatory V3b Training Flags & Rules:**
   - `TORCH_BLAS_PREFER_HIPBLASLT=1`, `PYTORCH_HIP_ALLOC_CONF=garbage_collection_threshold:0.9,max_split_size_mb:256`
   - `1×/step` cached dense `w_cache` + `PrecastAll` (`bases`, `norms`, shared `embed_bf` cast ONCE/step) + `chunk_tokens=1024` fused analytical CE (keep `1024` for RDNA4 64 MB Infinity Cache!) + `evaluate_5dom_fast` + post-eval `empty_cache()`.
   - Always resume with **both** `--resume <last.pt>` and `--resume_opt <opt.pt>` for exact zero-ramp AdamW continuation.
-  - Inference stays strictly **Vector-First (`0.0 MB` dense layers materialized during decode, `0.839 GiB` total standalone VRAM, `65.9 tok/s` `B=1` via ROCm HIP Graph)** — never drift back to storing dense layers.
+- **Locked Pure-`BF16` On-Demand Inference Rules (`V14HipGraphGenerator`):**
+  - Always load with `V14StandaloneLM.load_standalone_bf16(path, device, inference_bf16=True)` so zero-copy BF16 views avoid duplicate weight buffers (`0.484 GiB` at `B=1`).
+  - Use `gen.chat(tokenizer, user_message)` (standard ChatML tags + immediate `<|im_end|>` / EOS stop).
+  - **Two-Regime Auto-Switch (`decode_mode="auto"`):**
+    - **`B <= 32` (`vector_first` + ROCm HIP Graph):** `0.0 MB` dense layers materialized → **`72.2 tok/s` at `0.484 GiB`** (beats HF `SmolLM2-360M` on both speed `+36%` and VRAM `-37%`).
+    - **`B >= 64` (`layer_by_layer`, no HIP-Graph pool):** Builds strictly **1 layer (`19.7 MB`) at a time**, runs all `B` distinct conversations through it, and drops it immediately → **`9,210 tok/s` at `B=1,024` (`7.821 GiB`, LESS VRAM than HF `SmolLM2-360M` at EVERY batch size `B=1..1,024`, zero WDDM RAM paging)**.

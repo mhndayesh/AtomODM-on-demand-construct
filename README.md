@@ -10,7 +10,18 @@ $$W_l = A_l \Big(\sum_{k=1}^{3} \alpha_{l,k} B_k\Big) B_l^\top + C_l \,\mathrm{r
   - **[`odm_v14_standalone.py`](odm_v14_standalone.py)**, **[`odm_v14_standalone_v2.py`](odm_v14_standalone_v2.py)**, & **[`odm_v14_standalone_v3.py`](odm_v14_standalone_v3.py)** — Standalone Teacher-free pure-`BF16` V14 model (`Sandwich Post-Sublayer RMSNorms + Per-Head QK-Norm`, `1×/step` cached dense `w_cache` + `PrecastAll` `bases`/`norms`/`embed`, fused analytical CE+z-loss) + **`V14HipGraphGenerator`** (zero-copy pure-`BF16` loader, built-in ChatML `chat()` with `<|im_end|>` stopping, auto-switching **`B <= 32` Vector-First HIP Graph** [`72.2 tok/s`, `0.484 GiB`] / **`B >= 64` 1-Layer-At-A-Time On-Demand Decode** [`9,210 tok/s` at `B=1,024`, `7.821 GiB`]).
   - **[`pretrain_v14_standalone_v3.py`](pretrain_v14_standalone_v3.py)** *(with shared utilities in [`pretrain_v14_standalone.py`](pretrain_v14_standalone.py))* & **[`sft_v14_chat.py`](sft_v14_chat.py)** — **`24,537–26,060 tok/s`** Dual-GPU Exact-DDP pretrainer & assistant-only masked ChatML SFT (`8.70–8.89 GiB` VRAM/GPU, `45 GiB` Job-Object RAM cap, bounded pinned prefetcher, L3-tiled 20-thread sync, `evaluate_5dom_fast`, stateful `opt.pt` + `--resume_opt`).
   - **[`eval_v14_standalone.py`](eval_v14_standalone.py)**, **[`eval_v14_vs_smollm2_10chat.py`](eval_v14_vs_smollm2_10chat.py)**, **[`bench_v14_vs_hfsmol_inference.py`](bench_v14_vs_hfsmol_inference.py)**, **[`audit_v14_standalone.py`](audit_v14_standalone.py)**, & **[`pack_v14_full_dataset.py`](pack_v14_full_dataset.py)** — Standalone HIP-Graph evaluator, 2-GPU 10-prompt chat duel, 2-GPU `B = 1..1,024` max-concurrency inference benchmark, 7-point pre-flight audit, and `2.41B`-token 13-domain `uint16` memmap packer.
-  - **[`V14_ISSUES_AND_FIXES.md`](V14_ISSUES_AND_FIXES.md)** — Complete log of every V14 issue & fix (Phase 1 → Test 1–3 → V1 → V2 → V3b).
+  - **[`V14_ISSUES_AND_FIXES.md`](V14_ISSUES_AND_FIXES.md)** — Complete log of every V14 issue & fix (Phase 1 → Test 1–3 → V1 → V2 → V3b → Zero-Copy Inference & `B >= 64` 1-Layer Decode).
+
+### V14 Standalone Final Results (`169.63 MB` Pure `BF16`, ZERO Teacher, ZERO Quantization)
+
+| Stage / Benchmark | Metric | ODM V14 Standalone (`169.6 MB`) | HF `SmolLM2-360M-Instruct` (`724 MB`) |
+| :--- | :--- | :---: | :---: |
+| **Pretraining (`500.04M` tok, 13 dom)** | 5-Domain Val PPL (`opencode` / `openmath`) | **`7.617`** (`2.286` / `2.761`) @ `24,537 tok/s` | `4,000,000M` (4T) tokens |
+| **ChatML SFT (`24k` clean chats)** | Held-Out Chat-Val PPL | **`8.347 → 7.723`** @ `26,060 tok/s` (`8.70 GiB`) | — |
+| **Inference `B = 1` (Single Chat)** | Speed / Peak VRAM (`vector_first` HIP Graph) | **`72.2 tok/s`** \| **`0.484 GiB`** (`+36%` faster, `-37%` VRAM!) | `53.1 tok/s` \| `0.769 GiB` |
+| **Inference `B = 256` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | `3,080.5 tok/s` \| **`2.216 GiB`** (`-14%` VRAM) | `11,759.4 tok/s` \| `2.574 GiB` |
+| **Inference `B = 512` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | `5,389.3 tok/s` \| **`4.082 GiB`** (`-7%` VRAM) | `15,475.4 tok/s` \| `4.392 GiB` |
+| **Inference `B = 1,024` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | **`9,210.2 tok/s`** \| **`7.821 GiB`** (`-2.5%` VRAM, 0 paging!) | `16,640.4 tok/s` \| `8.019 GiB` |
 
 ---
 
@@ -76,32 +87,30 @@ Applied to **`google/gemma-4-E2B-it`** (**`V12` Latest Production Stack**: `35` 
 
 ---
 
-## Quick Start (Windows ROCm / RDNA4 `gfx1201`)
+## Quick Start — Active `ODM V14 Standalone` (Windows ROCm / RDNA4 `gfx1201`)
 
 Always enable `TORCH_BLAS_PREFER_HIPBLASLT=1` to unlock RDNA4 WMMA matrix cores (`17×` BF16 GEMM speedup):
 
 ```powershell
 $env:TORCH_BLAS_PREFER_HIPBLASLT = "1"
-$env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_mb:128"
+$env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.9,max_split_size_mb:256"
 
-# 1. Download the 9 specialized SOTA distillation shards into ./data/
-python download_sota_data.py
+# 1. Pack all 13 local domains into the 2.41B-token zero-RAM uint16 NVMe memmap
+python pack_v14_full_dataset.py
 
-# 2. Run full Dual-GPU 8-source SOTA distillation (spawns isolated GPU 0 & GPU 1 workers under a Job Object)
-python distill_v8_full.py --gpus 2 --steps 12000 --eval_every 1000 --tag sota8_full_12k_k4b8
-
-# 3. Benchmark 92.2x ROCm HIP-Graph concurrent generation (B = 1..64)
+# 2. Run 7-point pre-flight math, gradient, reload & HIP-Graph parity audit
 $env:HIP_VISIBLE_DEVICES = "0"
-python fast_monarch_gen.py
+python audit_v14_standalone.py
 
-# 4. Gemma-4-12B (620.42 MB INT4, 33.51x smaller) 7-invariant audit & 2-GPU Wave-1F1B distillation
-python distill_gemma4_12b.py --mode smoke_audit --vram_cap_gb 13.4
-python distill_gemma4_12b.py --mode train --tag full_2gpu_v9_1_25m --steps 1000 --qat_last_steps 200 --micro_batch 2 --seq_len 1024 --grad_accum 12 --cpu_threads 12 --eval_every 100
+# 3. Full Dual-GPU Exact-DDP Pure-BF16 V3b Pretraining (24.5k tok/s, 8.89 GiB VRAM/GPU, 45 GiB RAM cap)
+python pretrain_v14_standalone_v3.py --name v14_full_standalone_500m --gpus 2 --steps 15260 --eval_every 500 --mb 4 --ga 4 --seq_len 1024 --lr 1e-3 --base_lr_mult 0.5
 
-# 5. V12 Local Windows ROCm Dual-GPU: Gemma-4-E2B (381.82 MB INT4, 21.12x smaller, 2,415.7 tok/s, <=45 GiB RAM cap)
-python distill_gemma4_e2b.py --mode smoke_audit --ram_cap_gib 45.0
-python distill_gemma4_e2b.py --mode train --steps 4400 --micro_batch 8 --seq_len 512 --grad_accum 4 --eval_every 250 --save_every 250 --ram_cap_gib 45.0
+# 4. Assistant-Only Masked ChatML SFT (24k clean chats, 26.0k tok/s, <10 min)
+python sft_v14_chat.py --steps 750 --eval_every 150 --mb 8 --ga 4 --lr 1.5e-4
 
-# 6. LATEST V13 NVIDIA (Colab A100 40/80GB or G4 96GB): 100% GPU-Resident Zero-Cache (6,041 tok/s peak, 28.82 GiB VRAM, 85.06% Top-5)
-python colab_nvidia/distill_gemma4_e2b_g4.py --mode train --teacher_precision bf16 --arena_mode cached_35 --grad_ckpt all --micro_batch 32 --grad_accum 2 --teacher_max_concurrent 32 --target_train_tokens 143000000 --stage1_steps 150 --steps 4400 --warmup_steps 150 --on_policy_every 25 --qad_fraction 0.20 --qad_clip_gamma 0.92 --log_every 25 --eval_every 250 --corpus_cache cache_full12/sota_12domain_gemma4_e2b.pt --ckpt_dir checkpoints/gemma4_e2b_v13_a100 --out_json gemma4_e2b_a100_train_telemetry.json --resume
+# 5. Concurrent 2-GPU 10-Prompt Everyday Chat Duel vs HF SmolLM2-360M-Instruct
+python eval_v14_vs_smollm2_10chat.py
+
+# 6. Concurrent 2-GPU Max-Concurrency Inference Benchmark (B = 1..1,024, 128 new tokens)
+python bench_v14_vs_hfsmol_inference.py
 ```
