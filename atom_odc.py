@@ -215,7 +215,7 @@ class V14FuncGenBank(nn.Module):
 
     def build_layer_fused_hip(self, l: int, out: Optional[torch.Tensor] = None) -> torch.Tensor:
         """Single-kernel native RDNA4 HIP C++ unpack (6.8x faster than eager PyTorch, zero temp copies!)."""
-        from hip_v14_fused_unpack import get_fused_unpacker
+        from atom_odc_fused_hip import get_fused_unpacker
         unpacker = get_fused_unpacker(self.bases.device)
         a0, a1, a2 = self._alpha_cpu[l]
         b0, b1, b2 = self._beta_cpu[l]

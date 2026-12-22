@@ -1,26 +1,26 @@
-# On-Demand Construct Model (ODM) — `V14 Standalone`
+# Atom ODC — On-Demand Construct Language Model
 
-**A 100% Teacher-Free, Pure-`BF16` Language Model (`169.6 MB`, Zero Quantization) that constructs each transformer layer on demand in `330 µs` — beating dense `SmolLM2-360M` (`724 MB`) on BOTH speed (`+20.7%` to `+36%`) AND VRAM (`-781 MB` / `-37%`) while holding only 1 layer (`19.7 MB`) in memory at a time.**
+**`Atom ODC` is a 100% Teacher-Free, Pure-`BF16` Language Model (`169.6 MB`, Zero Quantization) that constructs each transformer layer on demand in `330 µs` — beating dense `SmolLM2-360M` (`724 MB`) on BOTH speed (`+20.7%` to `+36%`) AND VRAM (`-781 MB` / `-37%`) while holding only 1 layer (`19.7 MB`) in memory at a time.**
 
 ---
 
 ## Abstract
 
-Standard LLMs store every transformer layer as a separate dense weight matrix on disk and keep all layers permanently loaded in GPU VRAM (`630 MB` for 32 layers of a 360M model). **ODM `V14 Standalone`** replaces all 32 dense layers with **3 shared Pure-`BF16` Master Bases** plus tiny per-layer learned functions (`8×8` Monarch adapters + folded rank-16 MLP SVD = **`79.38 MB` total body, `7.94×` smaller, zero quantization**).
+Standard LLMs store every transformer layer as a separate dense weight matrix on disk and keep all layers permanently loaded in GPU VRAM (`630 MB` for 32 layers of a 360M model). **`Atom ODC`** replaces all 32 dense layers with **3 shared Pure-`BF16` Master Bases** plus tiny per-layer learned functions (`8×8` Monarch adapters + folded rank-16 MLP SVD = **`79.38 MB` total body, `7.94×` smaller, zero quantization**).
 
-During inference, ODM never stores dense layers on disk or permanently in VRAM:
+During inference, `Atom ODC` never stores dense layers on disk or permanently in VRAM:
 - **Low traffic (`B = 1..32`):** Computes directly against the 3 shared bases (`0.0 MB` layers built) inside a single ROCm HIP Graph.
-- **High traffic (`B >= 64`):** A custom **native RDNA4 (`gfx1201`) fused HIP C++ kernel** (`hiprtc`, zero external compiler) unpacks **1 layer (`19.7 MB`) in `330 µs`**, serves all concurrent users through it, and immediately overwrites/drops it before moving to the next layer.
+- **High traffic (`B >= 64`):** A custom **native RDNA4 (`gfx1201`) fused HIP C++ kernel** (`atom_odc_fused_hip.py`, compiled at runtime via `hiprtc` with zero external compiler) unpacks **1 layer (`19.7 MB`) in `330 µs`**, serves all concurrent users through it, and immediately overwrites/drops it before moving to the next layer. *(Both fused HIP and pure-PyTorch non-fused modes are supported in `atom_odc.py` via `use_fused_hip=True/False`.)*
 
 ---
 
 ## Bottom Line (1× AMD RX 9070 XT 16 GB, Pure `BF16` Weights)
 
-| Metric | **ODM V14 Standalone** | HF `SmolLM2-360M-Instruct` (Dense) | Bottom Line |
+| Metric | **Atom ODC** | HF `SmolLM2-360M-Instruct` (Dense) | Bottom Line |
 | :--- | :---: | :---: | :--- |
 | **Total Model Size (Disk / Weights)** | **`169.6 MB`** (`79.4 MB` 32-layer body) | `724.0 MB` (`630.0 MB` 32-layer body) | **`4.3×` smaller total (`7.94×` smaller body)** |
 | **Live Layers Held in VRAM** | **`0 MB`** (`B ≤ 32`) / **`19.7 MB`** (`1` layer) | `630.0 MB` (all `32` layers always resident) | **Never holds multi-layer dense weights** |
-| **Layer Unpack Time (Fused HIP)** | **`330 µs / layer`** (`10.4 ms` / 32 layers) | — | **`6.8×` faster** than eager PyTorch (`70.8 ms`) |
+| **Layer Unpack Time (Fused HIP)** | **`330 µs / layer`** (`10.4 ms` / 32 layers) | — | **`6.8×` faster** than non-fused PyTorch (`70.8 ms`) |
 | **Single Chat (`B = 1`, `BF16` KV)** | **`72.2 tok/s`** \| **`0.484 GiB` VRAM** | `53.1 tok/s` \| `0.769 GiB` VRAM | **`+36%` faster & `-37%` less VRAM** |
 | **High Concurrency (`B = 1,024`, `BF16` KV)** | **`20,089.3 tok/s`** \| **`7.238 GiB` VRAM** | `16,640.4 tok/s` \| `8.019 GiB` VRAM | **`+20.7%` faster & `-781 MB` less VRAM** |
 | **1-GPU `BF16` Ceiling (`B = 2,048`)** | **`13,715.0 tok/s`** \| **`13.653 GiB`** (**PASS**) | **OOM** (even w/ chunked static KV) | **Fits `2,048` users where dense OOMs** |
@@ -66,14 +66,14 @@ flowchart TD
 
 ## Full Concurrency Measurements (1× RX 9070 XT 16 GB, `160` Tokens)
 
-| Concurrency (`B`) | KV Cache | **ODM V14 Fused HIP (`169.6 MB`)** | HF `SmolLM2-360M` (`724 MB`) | VRAM Saved |
+| Concurrency (`B`) | KV Cache | **Atom ODC Fused HIP (`169.6 MB`)** | HF `SmolLM2-360M` (`724 MB`) | VRAM Saved |
 | :---: | :---: | :---: | :---: | :---: |
 | **`1`** | `BF16` | **`72.2 tok/s`** \| `13.85 ms` \| **`0.484 GiB`** | `53.1 tok/s` \| `18.83 ms` \| `0.769 GiB` | **`-37.1%`** |
 | **`64`** | `BF16` | **`3,641.6 tok/s`** \| `17.57 ms` \| **`0.740 GiB`** | `3,353.0 tok/s` \| `19.09 ms` \| `1.215 GiB` | **`-39.1%`** |
 | **`256`** | `BF16` | `11,182.4 tok/s` \| `22.89 ms` \| **`2.155 GiB`** | `11,759.4 tok/s` \| `21.77 ms` \| `2.574 GiB` | **`-419 MB`** |
 | **`512`** | `BF16` | **`15,948.4 tok/s`** \| `32.10 ms` \| **`4.036 GiB`** | `15,475.4 tok/s` \| `33.08 ms` \| `4.392 GiB` | **`-356 MB`** |
 | **`1,024`** | `BF16` | **`20,089.3 tok/s`** \| `50.97 ms` \| **`7.238 GiB`** | `16,640.4 tok/s` \| `61.54 ms` \| `8.019 GiB` | **`-781 MB`** |
-| **`2,048`** | `BF16` | **`13,715.0 tok/s`** \| `149.33 ms` \| **`13.653 GiB`** | **OOM** (`>14.43 GiB` cap) | **V14 fits!** |
+| **`2,048`** | `BF16` | **`13,715.0 tok/s`** \| `149.33 ms` \| **`13.653 GiB`** | **OOM** (`>14.43 GiB` cap) | **Atom ODC fits!** |
 | **`2,048`** | `FP8`\* | `15,287.4 tok/s` \| `133.97 ms` \| **`7.422 GiB`** | `16,817.5 tok/s` \| `121.78 ms` \| `7.718 GiB` | **`-296 MB`** |
 | **`3,072`** | `FP8`\* | **`15,693.1 tok/s`** \| `195.75 ms` \| **`10.794 GiB`** | `16,807.0 tok/s` \| `182.78 ms` \| `11.018 GiB` | **`-224 MB`** |
 | **`3,584`** | `FP8`\* | **`15,384.9 tok/s`** \| `232.96 ms` \| **`12.480 GiB`** | `16,782.0 tok/s` \| `213.56 ms` \| `12.705 GiB` | **`-225 MB`** |
@@ -87,16 +87,16 @@ $env:TORCH_BLAS_PREFER_HIPBLASLT = "1"
 $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.9,max_split_size_mb:256"
 
 # 1. Pack 13 local domains into 2.41B-token zero-RAM uint16 NVMe memmap
-python pack_v14_full_dataset.py
+python training/pack_dataset.py
 
 # 2. Run 7-point pre-flight math, gradient, reload & HIP-Graph parity audit
 $env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/audit_v14_standalone.py
 
 # 3. Full Dual-GPU Exact-DDP Pretraining (24.5k tok/s, 8.89 GiB VRAM/GPU)
-python pretrain_v14_standalone_v3.py --name v14_full_standalone_500m --gpus 2 --steps 15260 --eval_every 500 --mb 4 --ga 4 --seq_len 1024 --lr 1e-3 --base_lr_mult 0.5
+python training/pretrain.py --name v14_full_standalone_500m --gpus 2 --steps 15260 --eval_every 500 --mb 4 --ga 4 --seq_len 1024 --lr 1e-3 --base_lr_mult 0.5
 
 # 4. Masked ChatML SFT (24k clean chats, 26.0k tok/s)
-python sft_v14_chat.py --steps 750 --eval_every 150 --mb 8 --ga 4 --lr 1.5e-4
+python training/sft_chat.py --steps 750 --eval_every 150 --mb 8 --ga 4 --lr 1.5e-4
 
 # 5. Chat Duel & Max-Concurrency Benchmarks
 python benchmarks/eval_v14_vs_smollm2_10chat.py
@@ -106,12 +106,13 @@ $env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/bench_v14_vs_hfsmol_kv8.py
 
 ---
 
-## Clean Folder Layout (Latest `V14 Standalone` Only)
+## Clean Repository Structure
 
-| Folder / Area | Contents |
+| Folder / Root | Contents |
 | :--- | :--- |
-| **Root (Core Model & Training)** | [`odm_v14_standalone.py`](odm_v14_standalone.py), [`hip_v14_fused_unpack.py`](hip_v14_fused_unpack.py), [`odm_v14_standalone_v2.py`](odm_v14_standalone_v2.py), [`odm_v14_standalone_v3.py`](odm_v14_standalone_v3.py), [`pack_v14_full_dataset.py`](pack_v14_full_dataset.py), [`pretrain_v14_standalone_v3.py`](pretrain_v14_standalone_v3.py), [`pretrain_v14_standalone.py`](pretrain_v14_standalone.py), [`sft_v14_chat.py`](sft_v14_chat.py) |
+| **Root (Core `Atom ODC` — Fused & Non-Fused)** | [`atom_odc.py`](atom_odc.py) *(core model + inference engine, supports both fused & non-fused)*, [`atom_odc_fused_hip.py`](atom_odc_fused_hip.py) *(native RDNA4 `hiprtc` fused unpack kernel)* |
+| **[`training/`](training/)** | [`pretrain.py`](training/pretrain.py), [`sft_chat.py`](training/sft_chat.py), [`pack_dataset.py`](training/pack_dataset.py), [`atom_odc_train_v2.py`](training/atom_odc_train_v2.py), [`atom_odc_train_v3.py`](training/atom_odc_train_v3.py), [`pretrain_common.py`](training/pretrain_common.py) |
 | **[`benchmarks/`](benchmarks/)** | [`audit_v14_standalone.py`](benchmarks/audit_v14_standalone.py), [`eval_v14_standalone.py`](benchmarks/eval_v14_standalone.py), [`eval_v14_vs_smollm2_10chat.py`](benchmarks/eval_v14_vs_smollm2_10chat.py), [`bench_v14_vs_hfsmol_inference.py`](benchmarks/bench_v14_vs_hfsmol_inference.py), [`bench_v14_vs_hfsmol_kv8.py`](benchmarks/bench_v14_vs_hfsmol_kv8.py) |
-| **[`audits/`](audits/)** | All verified V14 audit, duel & benchmark JSONs (`v14_preflight_audit.json`, `v14_full_standalone_500m_audit.json`, `v14_chat_sft_audit.json`, `v14_chat_sft_vs_smollm2_10chat_duel.json`, `v14_vs_hfsmol_inference_bench.json`, `v14_vs_hfsmol_kv8_bench.json`, `v14_fused_hip_4mode_bench.json`) |
-| **[`docs/`](docs/)** | [`TRAINING_RECIPE.md`](docs/TRAINING_RECIPE.md), [`CHAIN_OF_THOUGHTS.md`](docs/CHAIN_OF_THOUGHTS.md), [`V14_ISSUES_AND_FIXES.md`](docs/V14_ISSUES_AND_FIXES.md) |
-| **[`archive/`](archive/)** | Full `V1–V13` build history & retired scripts (`CHAIN_OF_THOUGHTS_V1_TO_V13.md`, `TRAINING_RECIPE_V1_TO_V13.md`, `ISSUES_AND_FIXES_V1_TO_V12.md`, `REPORT.md`, `PAPER_DRAFT.md`) |
+| **[`audits/`](audits/)** | All verified audit, chat duel & concurrency benchmark JSONs |
+| **[`docs/`](docs/)** | [`TRAINING_RECIPE.md`](docs/TRAINING_RECIPE.md), [`CHAIN_OF_THOUGHTS.md`](docs/CHAIN_OF_THOUGHTS.md), [`ISSUES_AND_FIXES.md`](docs/ISSUES_AND_FIXES.md) |
+| **[`archive/`](archive/)** | Full historical research archive (`V1–V13` scripts, `colab_nvidia/`, `CHAIN_OF_THOUGHTS_V1_TO_V13.md`, `TRAINING_RECIPE_V1_TO_V13.md`, `ISSUES_AND_FIXES_V1_TO_V12.md`, `REPORT.md`, `PAPER_DRAFT.md`) |

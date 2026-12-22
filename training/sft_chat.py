@@ -43,9 +43,10 @@ BASE_CKPT = OUT_DIR / "v14_full_standalone_500m_best.pt"
 SFT_CACHE = OUT_DIR / "v14_sft_chat_25k.pt"
 
 sys.path.insert(0, str(REPO))
-from odm_v14_standalone import V14Config
-from odm_v14_standalone_v3 import V14StandaloneLMv3
-from pretrain_v14_standalone import (
+sys.path.insert(0, str(REPO / "training"))
+from atom_odc import V14Config
+from atom_odc_train_v3 import V14StandaloneLMv3
+from pretrain_common import (
     assign_process_to_job,
     collect_internal_numericals,
     create_windows_ram_cap_job,

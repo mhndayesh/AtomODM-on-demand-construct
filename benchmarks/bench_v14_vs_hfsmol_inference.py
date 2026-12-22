@@ -82,7 +82,8 @@ def bench_v14_worker(ckpt_path: Path, out_path: Path, vram_cap_gib: float):
     import torch
 
     sys.path.insert(0, str(REPO))
-    from odm_v14_standalone import V14HipGraphGenerator, V14StandaloneLM
+    sys.path.insert(0, str(REPO / "training"))
+    from atom_odc import V14HipGraphGenerator, V14StandaloneLM
 
     torch.cuda.set_per_process_memory_fraction(vram_cap_gib / 16.0, 0)
     device = torch.device("cuda")

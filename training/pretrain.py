@@ -34,9 +34,10 @@ import torch.nn.functional as F
 
 REPO = Path(r"C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark")
 sys.path.insert(0, str(REPO))
-from odm_v14_standalone import V14Config
-from odm_v14_standalone_v3 import V14StandaloneLMv3
-from pretrain_v14_standalone import (
+sys.path.insert(0, str(REPO / "training"))
+from atom_odc import V14Config
+from atom_odc_train_v3 import V14StandaloneLMv3
+from pretrain_common import (
     OUT_DIR,
     BoundedBatchPrefetcher,
     assign_process_to_job,

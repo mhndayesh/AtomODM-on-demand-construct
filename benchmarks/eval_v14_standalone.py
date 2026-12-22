@@ -18,8 +18,9 @@ from transformers import AutoTokenizer
 
 REPO = Path(r"C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark")
 sys.path.insert(0, str(REPO))
-from odm_v14_standalone import V14HipGraphGenerator, V14StandaloneLM
-from pretrain_v14_standalone import OUT_DIR, collect_internal_numericals, evaluate_5dom
+sys.path.insert(0, str(REPO / "training"))
+from atom_odc import V14HipGraphGenerator, V14StandaloneLM
+from pretrain_common import OUT_DIR, collect_internal_numericals, evaluate_5dom
 
 PROMPTS = [
     "The capital of France is",

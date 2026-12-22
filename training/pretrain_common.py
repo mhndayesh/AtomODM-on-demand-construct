@@ -38,7 +38,8 @@ import torch.nn.functional as F
 
 REPO = Path(r"C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark")
 sys.path.insert(0, str(REPO))
-from odm_v14_standalone import V14Config, V14HipGraphGenerator, V14StandaloneLM
+sys.path.insert(0, str(REPO / "training"))
+from atom_odc import V14Config, V14HipGraphGenerator, V14StandaloneLM
 
 OUT_DIR = REPO / "checkpoints" / "v14_standalone_pretrain"
 OUT_DIR.mkdir(parents=True, exist_ok=True)

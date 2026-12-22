@@ -101,7 +101,8 @@ def run_v14_worker(ckpt_path: Path, out_path: Path):
     from transformers import AutoTokenizer
 
     sys.path.insert(0, str(REPO))
-    from odm_v14_standalone import V14HipGraphGenerator, V14StandaloneLM
+    sys.path.insert(0, str(REPO / "training"))
+    from atom_odc import V14HipGraphGenerator, V14StandaloneLM
 
     device = torch.device("cuda")
     torch.manual_seed(42)

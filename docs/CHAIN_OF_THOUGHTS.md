@@ -1,6 +1,6 @@
-# ODM `V14 Standalone` — Architecture & Engineering Chain of Thoughts
+# Atom ODC — Architecture & Engineering Chain of Thoughts
 
-> **Scope:** Complete decision tree for the active **`ODM V14 Standalone` Pure-`BF16` FuncGen** architecture (`Phase 1 → Phase 2 → Standalone 500M Pretraining → V2/V3b Speedups → ChatML SFT → Zero-Copy & Auto-Switching Inference → 8-Bit FP8 KV → Native Fused RDNA4 `hiprtc` Unpack Kernel`).
+> **Scope:** Complete decision tree for the active **`Atom ODC` (Atom On-Demand Construct)** Pure-`BF16` architecture (`Math Proof → SmolLM2 BF16 Shootout → Standalone 500M Pretraining → Training Speedups → ChatML SFT → Zero-Copy & Auto-Switching Inference → 8-Bit FP8 KV → Native Fused RDNA4 hiprtc Unpack Kernel`).
 > For the earlier **`V1–V13`** research journey (`Qwen3-0.6B`, `Gemma-4-12B`, `Gemma-4-E2B`, `INT4` QAT/QAD, Engram/PLE), see [`archive/CHAIN_OF_THOUGHTS_V1_TO_V13.md`](../archive/CHAIN_OF_THOUGHTS_V1_TO_V13.md).
 
 ---

@@ -21,7 +21,7 @@ from typing import Optional
 import torch
 import torch.nn.functional as F
 
-from odm_v14_standalone import (
+from atom_odc import (
     V14Config,
     V14FuncGenBank,
     V14StandaloneLM,
@@ -29,7 +29,7 @@ from odm_v14_standalone import (
     apply_block_diag_right_t,
     apply_rope,
 )
-from odm_v14_standalone_v2 import V14StandaloneLMv2
+from atom_odc_train_v2 import V14StandaloneLMv2
 
 
 def build_layer_bf16_from_precast(bank: V14FuncGenBank, l: int, bases_bf: torch.Tensor) -> torch.Tensor:

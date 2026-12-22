@@ -31,7 +31,8 @@ from transformers.models.llama.modeling_llama import apply_rotary_pos_emb
 REPO = Path(r"C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark")
 CKPT = REPO / "checkpoints" / "v14_standalone_pretrain" / "v14_standalone_500m_chat_sft_best.pt"
 sys.path.insert(0, str(REPO))
-from odm_v14_standalone import V14HipGraphGenerator, V14StandaloneLM
+sys.path.insert(0, str(REPO / "training"))
+from atom_odc import V14HipGraphGenerator, V14StandaloneLM
 
 BATCH_SIZES = [2048, 3072, 3584, 4096]
 PROMPT_LEN = 32

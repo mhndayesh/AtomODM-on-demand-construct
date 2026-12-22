@@ -28,7 +28,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from odm_v14_standalone import (
+from atom_odc import (
     V14Config,
     V14FuncGenBank,
     V14HipGraphGenerator,

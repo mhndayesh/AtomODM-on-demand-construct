@@ -1,6 +1,6 @@
-# ODM `V14 Standalone` — Windows ROCm Dual RX 9070 XT Training, SFT & Fused-HIP Inference Recipe
+# Atom ODC — Windows ROCm Dual RX 9070 XT Training, SFT & Fused-HIP Inference Recipe
 
-> **Scope:** Latest **`ODM V14 Standalone` Pure-`BF16` (`V3b` + Chat SFT + Native Fused RDNA4 `hiprtc` Unpack Kernel)** recipe only. For the full historical `V1–V13` recipes (`Qwen3-0.6B`, `Gemma-4-12B`, `Gemma-4-E2B`, Colab A100/G4), see [`archive/TRAINING_RECIPE_V1_TO_V13.md`](../archive/TRAINING_RECIPE_V1_TO_V13.md).
+> **Scope:** Latest **`Atom ODC` Pure-`BF16` (Pretraining + Chat SFT + Native Fused RDNA4 `hiprtc` Unpack Kernel)** recipe only. For the earlier historical `V1–V13` recipes (`Qwen3-0.6B`, `Gemma-4-12B`, `Gemma-4-E2B`, Colab A100/G4), see [`archive/TRAINING_RECIPE_V1_TO_V13.md`](../archive/TRAINING_RECIPE_V1_TO_V13.md).
 
 ---
 
@@ -18,21 +18,21 @@
 ---
 
 ## 2. Pretraining & Chat SFT Recipe (`V3b` — `24.5k–26.0k tok/s`, `8.70–8.89 GiB` VRAM/GPU)
-- **Model (`odm_v14_standalone.py`, `169.63 MB` Pure `BF16`):**
+- **Model (`atom_odc.py`, `169.63 MB` Pure `BF16`):**
   - `32` layers, `d = 960`, `d_ff = 2,560`, `15` Q / `5` KV heads (`hd = 64`), `vocab = 49,152` (tied `embed_tokens`/`lm_head`), `K = 3` shared Pure-`BF16` Master Bases, `8×8` Monarch adapters (`dA, dB, C, D`), folded `r = 16` MLP SVD (`gu`/`dn`), Gemma-style Sandwich Post-Sublayer RMSNorms (init `1/sqrt(32)`), and Per-Head QK-Norm.
-- **V3b Pure-`BF16` Training Optimizations (`odm_v14_standalone_v3.py`, `pretrain_v14_standalone_v3.py`):**
+- **Training Optimizations (`training/atom_odc_train_v3.py`, `training/pretrain.py`):**
   - `1×/step` step-local cached dense `w_cache` + exact single chain-rule build-backward (cuts `256` layer rebuilds/step → `32` fwd + `32` bwd; zero drift from exact math).
   - `PrecastAll`: pre-cast `bases`, all 7 `norms`, and shared `embed_bf` ONCE per optimizer step.
   - Fused analytical CE + z-loss with **`chunk_tokens = 1024`** (fits RDNA4's `64 MB` Infinity Cache; do NOT increase to `2048`).
   - `evaluate_5dom_fast` (`1×` build/eval) + post-eval `gc.collect(); torch.cuda.empty_cache()`.
   - L3-tiled 20-thread Exact-DDP sync (`CrossGPU_Diff = 0.00e+00`) + stateful `opt.pt` (`--resume <last.pt> --resume_opt <opt.pt>` for exact zero-ramp continuation).
-- **Masked ChatML SFT (`sft_v14_chat.py`):**
+- **Masked ChatML SFT (`training/sft_chat.py`):**
   - Curates `24,000` clean everyday conversations (`12k` SmolTalk + `6k` OpenHermes 2.5 + `6k` Tulu3; code dumps & false refusals filtered out) formatted with `<|im_start|>system/user/assistant ... <|im_end|>` and **assistant-only loss masking** (including `<|im_end|>` stop tokens).
   - Runs `750` steps (`mb=8, ga=4, L=512, lr=1.5e-4`) at `26,060 tok/s`, `8.70 GiB` VRAM/GPU → Chat-Val PPL **`8.347 → 7.723`**.
 
 ---
 
-## 3. Pure-`BF16` On-Demand Inference Recipe (`V14HipGraphGenerator` + `hip_v14_fused_unpack.py`)
+## 3. Pure-`BF16` On-Demand Inference Recipe (`atom_odc.py` + `atom_odc_fused_hip.py`)
 - **Always load with `V14StandaloneLM.load_standalone_bf16(path, device, inference_bf16=True)`** so zero-copy BF16 views avoid duplicate weight buffers (`0.484 GiB` at `B = 1`).
 - **Chat with `gen.chat(tokenizer, user_message)`** for standard ChatML tags and immediate `<|im_end|>` / EOS stopping.
 - **Two-Regime Auto-Switch (`decode_mode="auto"`, `use_fused_hip=True`, `prefetch_next_layer=False`):**
