@@ -122,6 +122,236 @@ __global__ void v14_fused_unpack_b8_k3_bf16(
     out[idx1] = f_to_bf16(val);
 }
 
+// 100% ZERO-ATOMIC Fused Backward — 3 tiny kernels, zero global atomicAdd contention!
+// Kernel 1: grid=(nbo, L) -> dA, dC, dalpha_row, dbeta_row (0 atomics)
+__global__ void v14_bwd_row_b8_k3_bf16(
+    const unsigned short* __restrict__ bases,
+    const unsigned short* __restrict__ G_all,
+    const unsigned short* __restrict__ A_all,
+    const unsigned short* __restrict__ B_all,
+    const unsigned short* __restrict__ C_all,
+    const unsigned short* __restrict__ D_all,
+    const float* __restrict__ alpha,
+    const float* __restrict__ beta,
+    float* __restrict__ dalpha_row,
+    float* __restrict__ dbeta_row,
+    float* __restrict__ dA,
+    float* __restrict__ dC,
+    int L, int od, int id, int sr, int sc
+) {
+    const int bi = blockIdx.x, l = blockIdx.y;
+    const int c = threadIdx.x, r = threadIdx.y, tid = r * 8 + c;
+    const int nbo = od >> 3, nbi = id >> 3;
+    const int row = bi * 8 + r;
+    int r_src = row - sr; if (r_src < 0) r_src += od;
+    const int stride_k = od * id, g_off = l * stride_k;
+    const float a0 = alpha[l*3+0], a1 = alpha[l*3+1], a2 = alpha[l*3+2];
+    const float bt0 = beta[l*3+0], bt1 = beta[l*3+1], bt2 = beta[l*3+2];
+
+    __shared__ float sA[8][8], sC[8][8], sB[8][8], sG[8][8], sM[8][8], sT[8][8], sdT[8][8];
+    __shared__ float sR0[64], sR1[64], sR2[64];
+    const int off_o = (l * nbo + bi) * 64 + tid;
+    sA[r][c] = bf16_to_f(A_all[off_o]);
+    sC[r][c] = bf16_to_f(C_all[off_o]);
+
+    float acc_dA = 0.0f, acc_dC = 0.0f;
+    float acc_da0 = 0.0f, acc_da1 = 0.0f, acc_da2 = 0.0f;
+    float acc_db0 = 0.0f, acc_db1 = 0.0f, acc_db2 = 0.0f;
+
+    for (int bj = 0; bj < nbi; ++bj) {
+        const int col = bj * 8 + c;
+        int c_src = col - sc; if (c_src < 0) c_src += id;
+        const int idx1 = row * id + col, idx2 = r_src * id + c_src;
+        const int off_i = (l * nbi + bj) * 64 + tid;
+
+        const float b1_0 = bf16_to_f(bases[idx1]);
+        const float b1_1 = bf16_to_f(bases[stride_k + idx1]);
+        const float b1_2 = bf16_to_f(bases[2 * stride_k + idx1]);
+        sG[r][c] = bf16_to_f(G_all[g_off + idx1]);
+
+        sB[r][c] = bf16_to_f(B_all[off_i]);
+        sM[r][c] = a0 * b1_0 + a1 * b1_1 + a2 * b1_2;
+        __syncthreads();
+        float t1 = 0.0f, dt1 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) { t1 += sM[r][k] * sB[c][k]; dt1 += sA[k][r] * sG[k][c]; }
+        sT[r][c] = t1; sdT[r][c] = dt1;
+        __syncthreads();
+        float dm1 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) { acc_dA += sG[r][k] * sT[c][k]; dm1 += sdT[r][k] * sB[k][c]; }
+        acc_da0 += dm1 * b1_0; acc_da1 += dm1 * b1_1; acc_da2 += dm1 * b1_2;
+
+        const float b2_0 = bf16_to_f(bases[idx2]);
+        const float b2_1 = bf16_to_f(bases[stride_k + idx2]);
+        const float b2_2 = bf16_to_f(bases[2 * stride_k + idx2]);
+        sB[r][c] = bf16_to_f(D_all[off_i]);
+        sM[r][c] = bt0 * b2_0 + bt1 * b2_1 + bt2 * b2_2;
+        __syncthreads();
+        float t2 = 0.0f, dt2 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) { t2 += sM[r][k] * sB[c][k]; dt2 += sC[k][r] * sG[k][c]; }
+        sT[r][c] = t2; sdT[r][c] = dt2;
+        __syncthreads();
+        float dm2 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) { acc_dC += sG[r][k] * sT[c][k]; dm2 += sdT[r][k] * sB[k][c]; }
+        acc_db0 += dm2 * b2_0; acc_db1 += dm2 * b2_1; acc_db2 += dm2 * b2_2;
+        __syncthreads();
+    }
+    dA[off_o] = acc_dA;
+    dC[off_o] = acc_dC;
+    sR0[tid] = acc_da0; sR1[tid] = acc_da1; sR2[tid] = acc_da2;
+    __syncthreads();
+    if (tid < 32) { sR0[tid] += sR0[tid+32]; sR1[tid] += sR1[tid+32]; sR2[tid] += sR2[tid+32]; } __syncthreads();
+    if (tid < 16) { sR0[tid] += sR0[tid+16]; sR1[tid] += sR1[tid+16]; sR2[tid] += sR2[tid+16]; } __syncthreads();
+    if (tid < 8)  { sR0[tid] += sR0[tid+8];  sR1[tid] += sR1[tid+8];  sR2[tid] += sR2[tid+8];  } __syncthreads();
+    if (tid == 0) {
+        const int ro = (l * nbo + bi) * 3;
+        dalpha_row[ro+0] = sR0[0]+sR0[1]+sR0[2]+sR0[3]+sR0[4]+sR0[5]+sR0[6]+sR0[7];
+        dalpha_row[ro+1] = sR1[0]+sR1[1]+sR1[2]+sR1[3]+sR1[4]+sR1[5]+sR1[6]+sR1[7];
+        dalpha_row[ro+2] = sR2[0]+sR2[1]+sR2[2]+sR2[3]+sR2[4]+sR2[5]+sR2[6]+sR2[7];
+    }
+    __syncthreads();
+    sR0[tid] = acc_db0; sR1[tid] = acc_db1; sR2[tid] = acc_db2;
+    __syncthreads();
+    if (tid < 32) { sR0[tid] += sR0[tid+32]; sR1[tid] += sR1[tid+32]; sR2[tid] += sR2[tid+32]; } __syncthreads();
+    if (tid < 16) { sR0[tid] += sR0[tid+16]; sR1[tid] += sR1[tid+16]; sR2[tid] += sR2[tid+16]; } __syncthreads();
+    if (tid < 8)  { sR0[tid] += sR0[tid+8];  sR1[tid] += sR1[tid+8];  sR2[tid] += sR2[tid+8];  } __syncthreads();
+    if (tid == 0) {
+        const int ro = (l * nbo + bi) * 3;
+        dbeta_row[ro+0] = sR0[0]+sR0[1]+sR0[2]+sR0[3]+sR0[4]+sR0[5]+sR0[6]+sR0[7];
+        dbeta_row[ro+1] = sR1[0]+sR1[1]+sR1[2]+sR1[3]+sR1[4]+sR1[5]+sR1[6]+sR1[7];
+        dbeta_row[ro+2] = sR2[0]+sR2[1]+sR2[2]+sR2[3]+sR2[4]+sR2[5]+sR2[6]+sR2[7];
+    }
+}
+
+// Kernel 2: grid=(nbi, L) -> dB, dD (0 atomics)
+__global__ void v14_bwd_col_b8_k3_bf16(
+    const unsigned short* __restrict__ bases,
+    const unsigned short* __restrict__ G_all,
+    const unsigned short* __restrict__ A_all,
+    const unsigned short* __restrict__ C_all,
+    const float* __restrict__ alpha,
+    const float* __restrict__ beta,
+    float* __restrict__ dB,
+    float* __restrict__ dD,
+    int L, int od, int id, int sr, int sc
+) {
+    const int bj = blockIdx.x, l = blockIdx.y;
+    const int c = threadIdx.x, r = threadIdx.y, tid = r * 8 + c;
+    const int nbo = od >> 3, nbi = id >> 3;
+    const int col = bj * 8 + c;
+    int c_src = col - sc; if (c_src < 0) c_src += id;
+    const int stride_k = od * id, g_off = l * stride_k;
+    const float a0 = alpha[l*3+0], a1 = alpha[l*3+1], a2 = alpha[l*3+2];
+    const float bt0 = beta[l*3+0], bt1 = beta[l*3+1], bt2 = beta[l*3+2];
+
+    __shared__ float sA[8][8], sG[8][8], sM[8][8], sdT[8][8];
+    float acc_dB = 0.0f, acc_dD = 0.0f;
+
+    for (int bi = 0; bi < nbo; ++bi) {
+        const int row = bi * 8 + r;
+        int r_src = row - sr; if (r_src < 0) r_src += od;
+        const int idx1 = row * id + col, idx2 = r_src * id + c_src;
+        const int off_o = (l * nbo + bi) * 64 + tid;
+
+        sG[r][c] = bf16_to_f(G_all[g_off + idx1]);
+
+        sA[r][c] = bf16_to_f(A_all[off_o]);
+        sM[r][c] = a0 * bf16_to_f(bases[idx1]) + a1 * bf16_to_f(bases[stride_k + idx1]) + a2 * bf16_to_f(bases[2 * stride_k + idx1]);
+        __syncthreads();
+        float dt1 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) dt1 += sA[k][r] * sG[k][c];
+        sdT[r][c] = dt1;
+        __syncthreads();
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) acc_dB += sdT[k][r] * sM[k][c];
+
+        sA[r][c] = bf16_to_f(C_all[off_o]);
+        sM[r][c] = bt0 * bf16_to_f(bases[idx2]) + bt1 * bf16_to_f(bases[stride_k + idx2]) + bt2 * bf16_to_f(bases[2 * stride_k + idx2]);
+        __syncthreads();
+        float dt2 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) dt2 += sA[k][r] * sG[k][c];
+        sdT[r][c] = dt2;
+        __syncthreads();
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) acc_dD += sdT[k][r] * sM[k][c];
+        __syncthreads();
+    }
+    const int off_i = (l * nbi + bj) * 64 + tid;
+    dB[off_i] = acc_dB;
+    dD[off_i] = acc_dD;
+}
+
+// Kernel 3: grid=(nbi, nbo) -> dbases1, dbases2 (0 atomics, zero bases reads!)
+__global__ void v14_bwd_bases_b8_k3_bf16(
+    const unsigned short* __restrict__ G_all,
+    const unsigned short* __restrict__ A_all,
+    const unsigned short* __restrict__ B_all,
+    const unsigned short* __restrict__ C_all,
+    const unsigned short* __restrict__ D_all,
+    const float* __restrict__ alpha,
+    const float* __restrict__ beta,
+    float* __restrict__ dbases1,
+    float* __restrict__ dbases2,
+    int L, int od, int id, int sr, int sc
+) {
+    const int bj = blockIdx.x, bi = blockIdx.y;
+    const int c = threadIdx.x, r = threadIdx.y, tid = r * 8 + c;
+    const int nbo = od >> 3, nbi = id >> 3;
+    const int row = bi * 8 + r, col = bj * 8 + c;
+    const int stride_k = od * id, idx1 = row * id + col;
+    int r_src = row - sr; if (r_src < 0) r_src += od;
+    int c_src = col - sc; if (c_src < 0) c_src += id;
+    const int idx2 = r_src * id + c_src;
+
+    __shared__ float sG[8][8], sA[8][8], sB[8][8], sdT[8][8];
+    float acc1_0 = 0.0f, acc1_1 = 0.0f, acc1_2 = 0.0f;
+    float acc2_0 = 0.0f, acc2_1 = 0.0f, acc2_2 = 0.0f;
+
+    for (int l = 0; l < L; ++l) {
+        const int off_o = (l * nbo + bi) * 64 + tid;
+        const int off_i = (l * nbi + bj) * 64 + tid;
+        sG[r][c] = bf16_to_f(G_all[l * stride_k + idx1]);
+
+        sA[r][c] = bf16_to_f(A_all[off_o]);
+        sB[r][c] = bf16_to_f(B_all[off_i]);
+        __syncthreads();
+        float dt1 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) dt1 += sA[k][r] * sG[k][c];
+        sdT[r][c] = dt1;
+        __syncthreads();
+        float dm1 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) dm1 += sdT[r][k] * sB[k][c];
+        acc1_0 += alpha[l*3+0] * dm1;
+        acc1_1 += alpha[l*3+1] * dm1;
+        acc1_2 += alpha[l*3+2] * dm1;
+
+        sA[r][c] = bf16_to_f(C_all[off_o]);
+        sB[r][c] = bf16_to_f(D_all[off_i]);
+        __syncthreads();
+        float dt2 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) dt2 += sA[k][r] * sG[k][c];
+        sdT[r][c] = dt2;
+        __syncthreads();
+        float dm2 = 0.0f;
+        #pragma unroll
+        for (int k = 0; k < 8; ++k) dm2 += sdT[r][k] * sB[k][c];
+        acc2_0 += beta[l*3+0] * dm2;
+        acc2_1 += beta[l*3+1] * dm2;
+        acc2_2 += beta[l*3+2] * dm2;
+        __syncthreads();
+    }
+    dbases1[idx1] = acc1_0; dbases1[stride_k + idx1] = acc1_1; dbases1[2 * stride_k + idx1] = acc1_2;
+    dbases2[idx2] = acc2_0; dbases2[stride_k + idx2] = acc2_1; dbases2[2 * stride_k + idx2] = acc2_2;
+}
+
 } // extern "C"
 """
 
@@ -182,6 +412,16 @@ class _HipFusedUnpacker:
         self.func = ctypes.c_void_p()
         rc = self.hip.hipModuleGetFunction(ctypes.byref(self.func), self.module, b"v14_fused_unpack_b8_k3_bf16")
         assert rc == 0, f"hipModuleGetFunction failed: {rc}"
+
+        self.func_bwd_row = ctypes.c_void_p()
+        rc = self.hip.hipModuleGetFunction(ctypes.byref(self.func_bwd_row), self.module, b"v14_bwd_row_b8_k3_bf16")
+        assert rc == 0, f"hipModuleGetFunction(bwd_row) failed: {rc}"
+        self.func_bwd_col = ctypes.c_void_p()
+        rc = self.hip.hipModuleGetFunction(ctypes.byref(self.func_bwd_col), self.module, b"v14_bwd_col_b8_k3_bf16")
+        assert rc == 0, f"hipModuleGetFunction(bwd_col) failed: {rc}"
+        self.func_bwd_bases = ctypes.c_void_p()
+        rc = self.hip.hipModuleGetFunction(ctypes.byref(self.func_bwd_bases), self.module, b"v14_bwd_bases_b8_k3_bf16")
+        assert rc == 0, f"hipModuleGetFunction(bwd_bases) failed: {rc}"
 
         self.hip.hipModuleLaunchKernel.argtypes = [
             ctypes.c_void_p,  # f
@@ -250,6 +490,55 @@ class _HipFusedUnpacker:
         if rc != 0:
             raise RuntimeError(f"hipModuleLaunchKernel failed: {rc}")
         return out
+
+    def launch_backward_bank(
+        self,
+        bases: torch.Tensor,   # [3, od, id] bf16
+        G_all: torch.Tensor,   # [L, od, id] bf16
+        A_all: torch.Tensor,   # [L, nbo, 8, 8] bf16
+        B_all: torch.Tensor,   # [L, nbi, 8, 8] bf16
+        C_all: torch.Tensor,   # [L, nbo, 8, 8] bf16
+        D_all: torch.Tensor,   # [L, nbi, 8, 8] bf16
+        alpha: torch.Tensor,   # [L, 3] float32
+        beta: torch.Tensor,    # [L, 3] float32
+        sr: int, sc: int,
+    ):
+        L, od, id_ = G_all.shape
+        nbo, nbi = od // 8, id_ // 8
+        dev = bases.device
+        dbases1 = torch.empty((3, od, id_), dtype=torch.float32, device=dev)
+        dbases2 = torch.empty((3, od, id_), dtype=torch.float32, device=dev)
+        dalpha_row = torch.empty((L, nbo, 3), dtype=torch.float32, device=dev)
+        dbeta_row = torch.empty((L, nbo, 3), dtype=torch.float32, device=dev)
+        dA = torch.empty_like(A_all, dtype=torch.float32)
+        dB = torch.empty_like(B_all, dtype=torch.float32)
+        dC = torch.empty_like(C_all, dtype=torch.float32)
+        dD = torch.empty_like(D_all, dtype=torch.float32)
+
+        stream_ptr = ctypes.c_void_p(torch.cuda.current_stream(dev).cuda_stream)
+        ints = [ctypes.c_int(v) for v in (L, od, id_, sr, sc)]
+        int_addrs = [ctypes.addressof(x) for x in ints]
+
+        # 1. Row kernel: dA, dC, dalpha_row, dbeta_row (0 atomics!)
+        p1 = [ctypes.c_void_p(t.data_ptr()) for t in (bases, G_all, A_all, B_all, C_all, D_all, alpha, beta, dalpha_row, dbeta_row, dA, dC)]
+        params1 = (ctypes.c_void_p * (len(p1) + 5))(*[ctypes.addressof(x) for x in p1], *int_addrs)
+        rc = self.hip.hipModuleLaunchKernel(self.func_bwd_row, nbo, L, 1, 8, 8, 1, 0, stream_ptr, params1, None)
+        if rc != 0: raise RuntimeError(f"hipModuleLaunchKernel(bwd_row) failed: {rc}")
+
+        # 2. Col kernel: dB, dD (0 atomics!)
+        p2 = [ctypes.c_void_p(t.data_ptr()) for t in (bases, G_all, A_all, C_all, alpha, beta, dB, dD)]
+        params2 = (ctypes.c_void_p * (len(p2) + 5))(*[ctypes.addressof(x) for x in p2], *int_addrs)
+        rc = self.hip.hipModuleLaunchKernel(self.func_bwd_col, nbi, L, 1, 8, 8, 1, 0, stream_ptr, params2, None)
+        if rc != 0: raise RuntimeError(f"hipModuleLaunchKernel(bwd_col) failed: {rc}")
+
+        # 3. Bases kernel: dbases1, dbases2 (0 atomics!)
+        p3 = [ctypes.c_void_p(t.data_ptr()) for t in (G_all, A_all, B_all, C_all, D_all, alpha, beta, dbases1, dbases2)]
+        params3 = (ctypes.c_void_p * (len(p3) + 5))(*[ctypes.addressof(x) for x in p3], *int_addrs)
+        rc = self.hip.hipModuleLaunchKernel(self.func_bwd_bases, nbi, nbo, 1, 8, 8, 1, 0, stream_ptr, params3, None)
+        if rc != 0: raise RuntimeError(f"hipModuleLaunchKernel(bwd_bases) failed: {rc}")
+
+        dbases1.add_(dbases2)
+        return dbases1, dalpha_row.sum(dim=1), dbeta_row.sum(dim=1), dA, dB, dC, dD
 
 
 _UNPACKERS: dict[int, _HipFusedUnpacker] = {}
