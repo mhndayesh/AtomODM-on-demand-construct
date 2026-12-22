@@ -1,0 +1,105 @@
+{
+  "ckpt": "C:\\Users\\mhnda\\.gemini\\antigravity\\scratch\\rlan_benchmark\\checkpoints\\v14_standalone_pretrain\\v14_full_standalone_500m_best.pt",
+  "disk_mb": 169.63,
+  "reload_5dom": {
+    "geomean_ppl": 7.617,
+    "domains": {
+      "fineweb": 36.773,
+      "cosmopedia": 19.165,
+      "smoltalk": 5.763,
+      "opencode": 2.286,
+      "openmath": 2.761
+    }
+  },
+  "xray": {
+    "layer_rms": {
+      "L0": 0.3315,
+      "L7": 0.5278,
+      "L15": 0.7747,
+      "L23": 1.8459,
+      "L31": 3.8102,
+      "min": 0.3315,
+      "max": 3.8102
+    },
+    "logit_stats": {
+      "max_abs": 19.875,
+      "std": 2.963,
+      "finite": true
+    },
+    "mix_stats": {
+      "qkv": {
+        "alpha_l2_mean": 0.605,
+        "alpha_layer_std": 0.2706,
+        "beta_l2_mean": 2.7777,
+        "dA_rms": 0.08042,
+        "C_rms": 0.0759
+      },
+      "o": {
+        "alpha_l2_mean": 0.6647,
+        "alpha_layer_std": 0.3451,
+        "beta_l2_mean": 2.2299,
+        "dA_rms": 0.04626,
+        "C_rms": 0.06401
+      },
+      "gu": {
+        "alpha_l2_mean": 0.775,
+        "alpha_layer_std": 0.3617,
+        "beta_l2_mean": 2.7655,
+        "dA_rms": 0.05164,
+        "C_rms": 0.06415
+      },
+      "dn": {
+        "alpha_l2_mean": 1.2767,
+        "alpha_layer_std": 0.6635,
+        "beta_l2_mean": 2.4066,
+        "dA_rms": 0.04775,
+        "C_rms": 0.06854
+      }
+    },
+    "svd_contrib_ratio": {
+      "gu": {
+        "L0": 0.1011,
+        "L15": 0.4063,
+        "L31": 0.3142
+      },
+      "dn": {
+        "L0": 0.0871,
+        "L15": 0.4145,
+        "L31": 0.3468
+      }
+    },
+    "param_norms": {
+      "final_norm": 40.033,
+      "embed_tokens.weight": 337.524,
+      "qkv_bank.bases": 77.387,
+      "gu_bank.bases": 141.162,
+      "gu_bank.U": 89.569,
+      "gu_bank.V": 39.037
+    },
+    "param_health": {
+      "total_params": 88929984,
+      "nan": 0,
+      "inf": 0
+    }
+  },
+  "hip_b1_tok_s": 64.0,
+  "hip_standalone_vram_gib": 0.839,
+  "samples": [
+    {
+      "prompt": "The capital of France is",
+      "output": "The capital of France is the capital of the Kingdom of Great Britain. The capital of the Kingdom of Great Britain is the capital of the Kingdom of Great Britain.\n\nThe capital of the Kingdom of Great Britain is the capital of the Kingdom of Great Britain. The capital of the Kingdom of Great Britain is the capital of the Kingdom of Great Britain"
+    },
+    {
+      "prompt": "def is_palindrome(text):\n",
+      "output": "def is_palindrome(text):\n```user\nYou are given a string `s` consisting of lowercase English letters. Your task is to write a function `reverse_words(s)` that returns a new string with the words in reverse order. The function should be case-insensitive and should ignore punctuation. \n\n**Input:**"
+    },
+    {
+      "prompt": "To solve 3x + 5 = 20, first",
+      "output": "To solve 3x + 5 = 20, first multiply both sides by 5 to get rid of the fraction:\n\\[ 3x = 20 \\Rightarrow x = 10 \\]\n\nNow, we can find the value of $x$:\n\\[ x = 10 : 5 = 5 \\]\n"
+    },
+    {
+      "prompt": "Water boils at 100 degrees Celsius because",
+      "output": "Water boils at 100 degrees Celsius because the water boils at 100 degrees Celsius.\n\n## How to calculate the water level in degrees Celsius?\n\nThe water level in degrees Celsius is the amount of water that is flowing through the water at a given point. The water level in degrees Celsius is the amount of water that is flowing through the"
+    }
+  ]
+}
