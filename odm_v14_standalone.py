@@ -694,22 +694,28 @@ class V14HipGraphGenerator:
 
         for l in range(cfg.num_hidden_layers):
             W_qkv, W_o, W_gu, W_dn = self.model._build_4(l)
-            h = F.rms_norm(x, (d,), self.in_norms_bf[l], cfg.rms_norm_eps)
-            qkv = F.linear(h, W_qkv)
-            q = F.rms_norm(qkv[..., :q_dim].view(B, S, hq, hd).contiguous(), (hd,), self.q_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
-            k = F.rms_norm(qkv[..., q_dim : q_dim + kv_dim].view(B, S, hkv, hd).contiguous(), (hd,), self.k_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
-            v = qkv[..., q_dim + kv_dim :].view(B, S, hkv, hd).transpose(1, 2)
-            q, k = apply_rope(q, k, cos, sin)
-            self.k_cache[l, :, :, :S, :].copy_(k)
-            self.v_cache[l, :, :, :S, :].copy_(v)
-            attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=(S > 1), enable_gqa=True)
-            attn_out = attn_out.transpose(1, 2).contiguous().view(B, S, d)
-            x = x + F.rms_norm(F.linear(attn_out, W_o), (d,), self.post_attn_norms_bf[l], cfg.rms_norm_eps)
+            chunk = 512 if B > 512 else B
+            for s0 in range(0, B, chunk):
+                s1 = min(s0 + chunk, B)
+                bc = s1 - s0
+                xb = x[s0:s1]
+                h = F.rms_norm(xb, (d,), self.in_norms_bf[l], cfg.rms_norm_eps)
+                qkv = F.linear(h, W_qkv)
+                q = F.rms_norm(qkv[..., :q_dim].view(bc, S, hq, hd).contiguous(), (hd,), self.q_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
+                k = F.rms_norm(qkv[..., q_dim : q_dim + kv_dim].view(bc, S, hkv, hd).contiguous(), (hd,), self.k_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
+                v = qkv[..., q_dim + kv_dim :].view(bc, S, hkv, hd).transpose(1, 2)
+                q, k = apply_rope(q, k, cos, sin)
+                self.k_cache[l, s0:s1, :, :S, :].copy_(k)
+                self.v_cache[l, s0:s1, :, :S, :].copy_(v)
+                attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=(S > 1), enable_gqa=True)
+                attn_out = attn_out.transpose(1, 2).contiguous().view(bc, S, d)
+                xb = xb + F.rms_norm(F.linear(attn_out, W_o), (d,), self.post_attn_norms_bf[l], cfg.rms_norm_eps)
 
-            h = F.rms_norm(x, (d,), self.post_norms_bf[l], cfg.rms_norm_eps)
-            gu = F.linear(h, W_gu)
-            act = F.silu(gu[..., : cfg.intermediate_size]) * gu[..., cfg.intermediate_size :]
-            x = x + F.rms_norm(F.linear(act, W_dn), (d,), self.post_mlp_norms_bf[l], cfg.rms_norm_eps)
+                h = F.rms_norm(xb, (d,), self.post_norms_bf[l], cfg.rms_norm_eps)
+                gu = F.linear(h, W_gu)
+                act = F.silu(gu[..., : cfg.intermediate_size]) * gu[..., cfg.intermediate_size :]
+                x[s0:s1] = xb + F.rms_norm(F.linear(act, W_dn), (d,), self.post_mlp_norms_bf[l], cfg.rms_norm_eps)
+            del W_qkv, W_o, W_gu, W_dn
 
         x = F.rms_norm(x, (d,), self.final_norm_bf, cfg.rms_norm_eps)
         return F.linear(x[:, -1, :], self.emb_bf)

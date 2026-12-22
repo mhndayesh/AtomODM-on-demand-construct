@@ -390,3 +390,4 @@
     - **Concurrent 2-GPU Result (GPU 0: HF `SmolLM2-360M-Instruct` `724 MB` vs GPU 1: V14 Standalone `169.6 MB`, `128` new tokens):**
       - **`B = 1` (Single Chat):** **V14 WINS BOTH speed (`72.2` vs `53.1 tok/s`, `+36%`) AND VRAM (`0.484` vs `0.769 GiB`, `-37%`)!**
       - **`B = 64 → 1,024`:** V14 `B=512` jumped `3.30×` (`1,633 → 5,389 tok/s`, `-684 MB` VRAM) and **`B = 1,024` hit `9,210.2 tok/s` at `7.821 GiB`** — **LESS VRAM than HF `SmolLM2-360M` (`8.019 GiB`) at EVERY batch size from `B = 1` to `B = 1,024`!**
+      - **`B = 2,048` Single-GPU Ceiling Test (GPU 0, `14.5 GiB` cap):** Adding `512`-user chunked prefill inside `V14HipGraphGenerator.prefill()` let **V14 PASS `B = 2,048` at `13,715.0 tok/s` (`149.33 ms/step`) and `13.653 GiB` VRAM** (zero WDDM RAM paging), while **HF `SmolLM2-360M-Instruct` (`724 MB`) OOM'd at `14.25 GiB`**!
