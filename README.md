@@ -12,6 +12,12 @@ During inference, `Atom ODC` never stores dense layers on disk or permanently in
 - **Low traffic (`B ≤ 32`, `BF16` KV):** Computes directly against the 3 shared bases (`0.0 MB` layers built) inside a single ROCm HIP Graph.
 - **High traffic (`B > 32`):** A custom **native RDNA4 (`gfx1201`) fused HIP C++ kernel** (`atom_odc_fused_hip.py`, compiled at runtime via `hiprtc` with zero external compiler) unpacks **1 layer (`19.7 MB`) in `330 µs`** (`1` fused kernel per matrix × `4` matrices), serves all concurrent users through it, and immediately overwrites/drops it before moving to the next layer. *(Both fused HIP and pure-PyTorch non-fused modes are supported in `atom_odc.py` via `use_fused_hip=True/False`.)*
 
+### 26-Second Animated Explainer (Normal Dense AI vs. Atom: On-Demand Construction)
+
+<video src="https://raw.githubusercontent.com/mhndayesh/AtomODM-on-demand-construct/main/assets/atom_on_demand_explainer.mp4" poster="https://raw.githubusercontent.com/mhndayesh/AtomODM-on-demand-construct/main/assets/explainer_poster.jpg" controls width="100%"></video>
+
+*[Watch / Download MP4 directly](assets/atom_on_demand_explainer.mp4)*
+
 ---
 
 ## Bottom Line (1× AMD RX 9070 XT 16 GB, Pure `BF16` Weights)
@@ -114,5 +120,6 @@ $env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/bench_v14_vs_hfsmol_kv8.py
 | **[`training/`](training/)** | [`pretrain.py`](training/pretrain.py), [`sft_chat.py`](training/sft_chat.py), [`pack_dataset.py`](training/pack_dataset.py), [`atom_odc_train_v2.py`](training/atom_odc_train_v2.py), [`atom_odc_train_v3.py`](training/atom_odc_train_v3.py), [`pretrain_common.py`](training/pretrain_common.py) |
 | **[`benchmarks/`](benchmarks/)** | [`audit_v14_standalone.py`](benchmarks/audit_v14_standalone.py), [`eval_v14_standalone.py`](benchmarks/eval_v14_standalone.py), [`eval_v14_vs_smollm2_10chat.py`](benchmarks/eval_v14_vs_smollm2_10chat.py), [`bench_v14_vs_hfsmol_inference.py`](benchmarks/bench_v14_vs_hfsmol_inference.py), [`bench_v14_vs_hfsmol_kv8.py`](benchmarks/bench_v14_vs_hfsmol_kv8.py) |
 | **[`audits/`](audits/)** | All verified audit, chat duel & concurrency benchmark JSONs |
+| **[`assets/`](assets/)** | [`atom_on_demand_explainer.mp4`](assets/atom_on_demand_explainer.mp4) & poster thumbnail |
 | **[`docs/`](docs/)** | [`TRAINING_RECIPE.md`](docs/TRAINING_RECIPE.md), [`CHAIN_OF_THOUGHTS.md`](docs/CHAIN_OF_THOUGHTS.md), [`ISSUES_AND_FIXES.md`](docs/ISSUES_AND_FIXES.md) |
 | **[`archive/`](archive/)** | Full historical research archive (`V1–V13` scripts, `colab_nvidia/`, `CHAIN_OF_THOUGHTS_V1_TO_V13.md`, `TRAINING_RECIPE_V1_TO_V13.md`, `ISSUES_AND_FIXES_V1_TO_V12.md`, `REPORT.md`, `PAPER_DRAFT.md`) |
