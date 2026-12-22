@@ -14,9 +14,9 @@ During inference, `Atom ODC` never stores dense layers on disk or permanently in
 
 ### 26-Second Animated Explainer (Normal Dense AI vs. Atom: On-Demand Construction)
 
-<video src="https://raw.githubusercontent.com/mhndayesh/AtomODM-on-demand-construct/main/assets/atom_on_demand_explainer.mp4" poster="https://raw.githubusercontent.com/mhndayesh/AtomODM-on-demand-construct/main/assets/explainer_poster.jpg" controls width="100%"></video>
+[![Watch 26-Second Animated Explainer (1080p + Audio)](assets/atom_explainer_preview.gif)](assets/atom_on_demand_explainer.mp4)
 
-*[Watch / Download MP4 directly](assets/atom_on_demand_explainer.mp4)*
+*Click the preview above to play/download the full **[1080p MP4 with voiceover](assets/atom_on_demand_explainer.mp4)**.*
 
 ---
 
@@ -41,32 +41,15 @@ During inference, `Atom ODC` never stores dense layers on disk or permanently in
 
 ### 1. On-Demand Layer Construction (1 Layer at a Time)
 
-```mermaid
-flowchart LR
-    subgraph Stored["Stored in VRAM (79.4 MB total for all 32 layers)"]
-        B["3 Shared Master Bases<br/>B₁, B₂, B₃ (Pure BF16)"]
-        P["Tiny Layer l Recipe<br/>α, β + 8×8 Monarch A,B,C,D + r=16 MLP SVD U,V"]
-    end
+![Atom ODC — On-Demand Layer Construction](assets/arch_on_demand_construction.png)
 
-    B --> K["Fused RDNA4 HIP Kernel<br/>(330 µs / layer, 1 kernel per matrix)"]
-    P --> K
-    K --> W["Temporary Layer Wₗ<br/>(19.7 MB in VRAM)"]
-    W --> C["Run All B Conversations<br/>(WMMA GEMMs + KV Cache)"]
-    C --> D["Drop / Overwrite Wₗ<br/>Move to Layer l + 1"]
-```
-
-**Reconstruction Equation** *(per matrix bank; $U_l V_l$ applied on MLP `gu`/`dn` banks, $r=16$)*:
+**Reconstruction Equation** (per matrix bank; `U_l V_l` applied on MLP `gu`/`dn` banks with `r = 16`):
 
 $$W_l = A_l \Big(\sum_{k=1}^{3} \alpha_{l,k} B_k\Big) B_l^\top + C_l \,\mathrm{roll}\!\Big(\sum_{k=1}^{3} \beta_{l,k} B_k\Big) D_l^\top + U_l V_l, \qquad A_l = I + \Delta_{A,l}, \; B_l = I + \Delta_{B,l}$$
 
 ### 2. Automatic Two-Regime Inference Engine (`AtomODCGenerator`)
 
-```mermaid
-flowchart TD
-    IN["Incoming Requests (Batch Size B)"] --> CHK{"B ≤ 32 (BF16 KV) ?"}
-    CHK -- "Yes (Single Chat / Small Batch)" --> VF["Vector-First ROCm HIP Graph<br/>0.0 MB layers built<br/>72.2 tok/s @ 0.484 GiB (B=1)"]
-    CHK -- "No (High Concurrency, B > 32)" --> LL["Fused-HIP 1-Layer-At-A-Time<br/>330 µs unpack, 19.7 MB temp<br/>20,089 tok/s @ 7.238 GiB (B=1,024)"]
-```
+![Atom ODC — Automatic Two-Regime Inference Engine](assets/arch_two_regime_engine.png)
 
 ---
 
@@ -120,6 +103,6 @@ $env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/bench_v14_vs_hfsmol_kv8.py
 | **[`training/`](training/)** | [`pretrain.py`](training/pretrain.py), [`sft_chat.py`](training/sft_chat.py), [`pack_dataset.py`](training/pack_dataset.py), [`atom_odc_train_v2.py`](training/atom_odc_train_v2.py), [`atom_odc_train_v3.py`](training/atom_odc_train_v3.py), [`pretrain_common.py`](training/pretrain_common.py) |
 | **[`benchmarks/`](benchmarks/)** | [`audit_v14_standalone.py`](benchmarks/audit_v14_standalone.py), [`eval_v14_standalone.py`](benchmarks/eval_v14_standalone.py), [`eval_v14_vs_smollm2_10chat.py`](benchmarks/eval_v14_vs_smollm2_10chat.py), [`bench_v14_vs_hfsmol_inference.py`](benchmarks/bench_v14_vs_hfsmol_inference.py), [`bench_v14_vs_hfsmol_kv8.py`](benchmarks/bench_v14_vs_hfsmol_kv8.py) |
 | **[`audits/`](audits/)** | All verified audit, chat duel & concurrency benchmark JSONs |
-| **[`assets/`](assets/)** | [`atom_on_demand_explainer.mp4`](assets/atom_on_demand_explainer.mp4) & poster thumbnail |
+| **[`assets/`](assets/)** | [`atom_on_demand_explainer.mp4`](assets/atom_on_demand_explainer.mp4), [`atom_explainer_preview.gif`](assets/atom_explainer_preview.gif), [`arch_on_demand_construction.png`](assets/arch_on_demand_construction.png), [`arch_two_regime_engine.png`](assets/arch_two_regime_engine.png) |
 | **[`docs/`](docs/)** | [`TRAINING_RECIPE.md`](docs/TRAINING_RECIPE.md), [`CHAIN_OF_THOUGHTS.md`](docs/CHAIN_OF_THOUGHTS.md), [`ISSUES_AND_FIXES.md`](docs/ISSUES_AND_FIXES.md) |
 | **[`archive/`](archive/)** | Full historical research archive (`V1–V13` scripts, `colab_nvidia/`, `CHAIN_OF_THOUGHTS_V1_TO_V13.md`, `TRAINING_RECIPE_V1_TO_V13.md`, `ISSUES_AND_FIXES_V1_TO_V12.md`, `REPORT.md`, `PAPER_DRAFT.md`) |
