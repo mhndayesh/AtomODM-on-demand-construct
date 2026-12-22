@@ -152,6 +152,17 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.8,max_split_size_m
 ## Evaluation Principle (V14+ New-Architecture Standard)
 - **Correctness Over Similarity:** Weight similarity (cosine) is **only** a quick Warm-Start sanity check—never the success metric. A new architecture does not need teacher-like weights to produce right answers, and high weight similarity does not guarantee correct outputs.
 - **How every candidate must be judged:**
-  1. **Real generated outputs** side-by-side against the Teacher on concrete prompts (working code, right math, correct facts/reasoning).
+  1. **Real generated outputs** side-by-side on concrete prompts (working code, right math, correct facts/reasoning).
   2. **Held-out multi-domain PPL & Top-1 / Top-5 accuracy** on unseen validation text.
-  3. **Resource focus:** Iterate only on the active new architecture; avoid re-running retired baselines to conserve GPU time.
+  3. **Resource focus:** Iterate only on the active Pure-`BF16` V14 architecture; retired baselines live in `archive/`.
+
+## Active V14 Standalone Pure-`BF16` Pretraining & Inference Recipe (V3b — `22,716 tok/s`)
+- **Active Root Files Only (retired V1–V13 scripts archived in `archive/`):**
+  - Model & Vector-First HIP-Graph Inference: `odm_v14_standalone.py`, `odm_v14_standalone_v2.py`, `odm_v14_standalone_v3.py`
+  - Pretrainer (`22.7k tok/s`, Dual-GPU Exact-DDP, `8.89 GiB` VRAM, `45 GiB` Job-Object RAM cap): `pretrain_v14_standalone_v3.py` (with shared helpers in `pretrain_v14_standalone.py`)
+  - Evaluation & Audit: `eval_v14_standalone.py`, `audit_v14_standalone.py`, `pack_v14_full_dataset.py`
+- **Mandatory V3b Flags & Rules:**
+  - `TORCH_BLAS_PREFER_HIPBLASLT=1`, `PYTORCH_HIP_ALLOC_CONF=garbage_collection_threshold:0.9,max_split_size_mb:256`
+  - `1×/step` cached dense `w_cache` + `PrecastAll` (`bases`, `norms`, shared `embed_bf` cast ONCE/step) + `chunk_tokens=1024` fused analytical CE (keep `1024` for RDNA4 64 MB Infinity Cache!) + `evaluate_5dom_fast` + post-eval `empty_cache()`.
+  - Always resume with **both** `--resume <last.pt>` and `--resume_opt <opt.pt>` for exact zero-ramp AdamW continuation.
+  - Inference stays strictly **Vector-First (`0.0 MB` dense layers materialized during decode, `0.839 GiB` total standalone VRAM, `65.9 tok/s` `B=1` via ROCm HIP Graph)** — never drift back to storing dense layers.
