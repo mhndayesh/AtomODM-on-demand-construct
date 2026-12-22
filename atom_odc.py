@@ -1,20 +1,21 @@
 """
-odm_v14_standalone.py
-=====================
-100% Standalone Teacher-Free Pure-`BF16` V14 FuncGen Language Model
-(Scalar 3-Base Soft-Mix + Monarch 8x8 Block Adapters + Folded r=16 Per-Layer SVD)
+atom_odc.py
+===========
+Atom ODC (On-Demand Construct) — 100% Standalone Teacher-Free Pure-`BF16` Language Model
+(Scalar 3-Base Soft-Mix + Monarch 8x8 Block Adapters + Folded r=16 Per-Layer MLP SVD)
 
 Key Standalone Design & Optimizations:
   - ZERO Teacher / ZERO external HuggingFace weights required!
-  - Pure-`BF16` parameter footprint (~174 MB total standalone: 79.5 MB 32-layer FuncGen body
-    + 94.4 MB tied embed_tokens/lm_head + 0.1 MB norms; 7.94x smaller transformer body!).
+  - Pure-`BF16` parameter footprint (169.63 MB total standalone: 79.38 MB 32-layer FuncGen body
+    + 90.00 MB tied embed_tokens/lm_head + 0.25 MB Sandwich/QK RMSNorms; 7.94x smaller body!).
   - From-Scratch Variance-Preserving Init:
       * Unit-L2-sphere `alpha[l]` across K=3 bases so every layer starts with identical variance.
       * Exact identity start (`dA=0, dB=0, C=0, D=0`) + LoRA-style asymmetric SVD (`U=0, V~N(0,0.02)`).
       * GPT-2 depth-scaling `1/sqrt(2*L)` on residual output banks (`o_bank`, `dn_bank`).
   - C++ Fused `F.rms_norm` + Native `enable_gqa=True` Flash/SDPA + Precomputed RoPE cos/sin.
-  - Vector-First Factorized Decode (`L=1`) that NEVER materializes dense `W_l` (`0.0 MB` temp layer
-    buffer, ~4x less VRAM traffic!) + Single-Graph ROCm HIP-Graph Decode Engine!
+  - Auto-Switching On-Demand Inference (`AtomODCGenerator` / `V14HipGraphGenerator`):
+      * B <= 32 (bf16 KV): Vector-First ROCm HIP Graph (`0.0 MB` dense layers materialized).
+      * B > 32: 1-Layer-At-A-Time Native Fused RDNA4 HIP C++ Unpack (`330 us/layer`, `19.7 MB` live).
 """
 
 from __future__ import annotations
@@ -908,3 +909,9 @@ class V14HipGraphGenerator:
 
         text = tokenizer.decode(generated, skip_special_tokens=True).strip()
         return text, len(generated)
+
+
+# Clean public Atom ODC aliases (backward-compatible with V14* class names)
+AtomODCConfig = V14Config
+AtomODC = V14StandaloneLM
+AtomODCGenerator = V14HipGraphGenerator

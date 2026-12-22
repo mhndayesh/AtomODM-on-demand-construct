@@ -9,8 +9,8 @@
 Standard LLMs store every transformer layer as a separate dense weight matrix on disk and keep all layers permanently loaded in GPU VRAM (`630 MB` for 32 layers of a 360M model). **`Atom ODC`** replaces all 32 dense layers with **3 shared Pure-`BF16` Master Bases** plus tiny per-layer learned functions (`8×8` Monarch adapters + folded rank-16 MLP SVD = **`79.38 MB` total body, `7.94×` smaller, zero quantization**).
 
 During inference, `Atom ODC` never stores dense layers on disk or permanently in VRAM:
-- **Low traffic (`B = 1..32`):** Computes directly against the 3 shared bases (`0.0 MB` layers built) inside a single ROCm HIP Graph.
-- **High traffic (`B >= 64`):** A custom **native RDNA4 (`gfx1201`) fused HIP C++ kernel** (`atom_odc_fused_hip.py`, compiled at runtime via `hiprtc` with zero external compiler) unpacks **1 layer (`19.7 MB`) in `330 µs`**, serves all concurrent users through it, and immediately overwrites/drops it before moving to the next layer. *(Both fused HIP and pure-PyTorch non-fused modes are supported in `atom_odc.py` via `use_fused_hip=True/False`.)*
+- **Low traffic (`B ≤ 32`, `BF16` KV):** Computes directly against the 3 shared bases (`0.0 MB` layers built) inside a single ROCm HIP Graph.
+- **High traffic (`B > 32`):** A custom **native RDNA4 (`gfx1201`) fused HIP C++ kernel** (`atom_odc_fused_hip.py`, compiled at runtime via `hiprtc` with zero external compiler) unpacks **1 layer (`19.7 MB`) in `330 µs`** (`1` fused kernel per matrix × `4` matrices), serves all concurrent users through it, and immediately overwrites/drops it before moving to the next layer. *(Both fused HIP and pure-PyTorch non-fused modes are supported in `atom_odc.py` via `use_fused_hip=True/False`.)*
 
 ---
 
@@ -39,27 +39,27 @@ During inference, `Atom ODC` never stores dense layers on disk or permanently in
 flowchart LR
     subgraph Stored["Stored in VRAM (79.4 MB total for all 32 layers)"]
         B["3 Shared Master Bases<br/>B₁, B₂, B₃ (Pure BF16)"]
-        P["Tiny Layer l Recipe<br/>α, β + 8×8 Monarch A,B,C,D + r=16 U,V"]
+        P["Tiny Layer l Recipe<br/>α, β + 8×8 Monarch A,B,C,D + r=16 MLP SVD U,V"]
     end
 
-    B --> K["Fused RDNA4 HIP Kernel<br/>(330 µs, 1 kernel launch)"]
+    B --> K["Fused RDNA4 HIP Kernel<br/>(330 µs / layer, 1 kernel per matrix)"]
     P --> K
     K --> W["Temporary Layer Wₗ<br/>(19.7 MB in VRAM)"]
     W --> C["Run All B Conversations<br/>(WMMA GEMMs + KV Cache)"]
     C --> D["Drop / Overwrite Wₗ<br/>Move to Layer l + 1"]
 ```
 
-**Reconstruction Equation:**
+**Reconstruction Equation** *(per matrix bank; $U_l V_l$ applied on MLP `gu`/`dn` banks, $r=16$)*:
 
 $$W_l = A_l \Big(\sum_{k=1}^{3} \alpha_{l,k} B_k\Big) B_l^\top + C_l \,\mathrm{roll}\!\Big(\sum_{k=1}^{3} \beta_{l,k} B_k\Big) D_l^\top + U_l V_l, \qquad A_l = I + \Delta_{A,l}, \; B_l = I + \Delta_{B,l}$$
 
-### 2. Automatic Two-Regime Inference Engine (`V14HipGraphGenerator`)
+### 2. Automatic Two-Regime Inference Engine (`AtomODCGenerator`)
 
 ```mermaid
 flowchart TD
-    IN["Incoming Requests (Batch Size B)"] --> CHK{"B ≤ 32 ?"}
+    IN["Incoming Requests (Batch Size B)"] --> CHK{"B ≤ 32 (BF16 KV) ?"}
     CHK -- "Yes (Single Chat / Small Batch)" --> VF["Vector-First ROCm HIP Graph<br/>0.0 MB layers built<br/>72.2 tok/s @ 0.484 GiB (B=1)"]
-    CHK -- "No (High Concurrency, B ≥ 64)" --> LL["Fused-HIP 1-Layer-At-A-Time<br/>330 µs unpack, 19.7 MB temp<br/>20,089 tok/s @ 7.238 GiB (B=1,024)"]
+    CHK -- "No (High Concurrency, B > 32)" --> LL["Fused-HIP 1-Layer-At-A-Time<br/>330 µs unpack, 19.7 MB temp<br/>20,089 tok/s @ 7.238 GiB (B=1,024)"]
 ```
 
 ---
@@ -73,7 +73,7 @@ flowchart TD
 | **`256`** | `BF16` | `11,182.4 tok/s` \| `22.89 ms` \| **`2.155 GiB`** | `11,759.4 tok/s` \| `21.77 ms` \| `2.574 GiB` | **`-419 MB`** |
 | **`512`** | `BF16` | **`15,948.4 tok/s`** \| `32.10 ms` \| **`4.036 GiB`** | `15,475.4 tok/s` \| `33.08 ms` \| `4.392 GiB` | **`-356 MB`** |
 | **`1,024`** | `BF16` | **`20,089.3 tok/s`** \| `50.97 ms` \| **`7.238 GiB`** | `16,640.4 tok/s` \| `61.54 ms` \| `8.019 GiB` | **`-781 MB`** |
-| **`2,048`** | `BF16` | **`13,715.0 tok/s`** \| `149.33 ms` \| **`13.653 GiB`** | **OOM** (`>14.43 GiB` cap) | **Atom ODC fits!** |
+| **`2,048`** | `BF16` *(14.5 GiB cap)* | **`13,715.0 tok/s`** \| `149.33 ms` \| **`13.653 GiB`** | **OOM** (`>14.43 GiB` cap) | **Atom ODC fits!** |
 | **`2,048`** | `FP8`\* | `15,287.4 tok/s` \| `133.97 ms` \| **`7.422 GiB`** | `16,817.5 tok/s` \| `121.78 ms` \| `7.718 GiB` | **`-296 MB`** |
 | **`3,072`** | `FP8`\* | **`15,693.1 tok/s`** \| `195.75 ms` \| **`10.794 GiB`** | `16,807.0 tok/s` \| `182.78 ms` \| `11.018 GiB` | **`-224 MB`** |
 | **`3,584`** | `FP8`\* | **`15,384.9 tok/s`** \| `232.96 ms` \| **`12.480 GiB`** | `16,782.0 tok/s` \| `213.56 ms` \| `12.705 GiB` | **`-225 MB`** |
