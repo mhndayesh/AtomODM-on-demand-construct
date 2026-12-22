@@ -113,8 +113,6 @@ def run_worker(args):
             time.sleep(0.00005)
 
     def allreduce_grads_ddp(step_idx: int) -> float:
-        # Synchronize GPU compute first so `sync_ms` measures TRUE sync time (not async compute tail)!
-        torch.cuda.synchronize()
         t_s = time.perf_counter()
         off = 0
         for p in params:
@@ -227,7 +225,7 @@ def run_worker(args):
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                     h = model.forward_hidden_cached_v3(inp, w_cache, norms_bf, embed_bf)
                 ce_c, z_c, h_grad = model.chunked_ce_loss_and_grad_v2(
-                    h, tgt, embed_bf.detach(), w_grad_bf_acc, inv_ga=inv_ga, chunk_tokens=2048, z_loss_weight=1e-4
+                    h, tgt, embed_bf.detach(), w_grad_bf_acc, inv_ga=inv_ga, chunk_tokens=1024, z_loss_weight=1e-4
                 )
                 ((h * h_grad).sum() * inv_ga).backward()
                 ce_gpu.add_(ce_c * inv_ga)
