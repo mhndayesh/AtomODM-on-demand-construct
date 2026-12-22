@@ -1,6 +1,6 @@
 # ODM `V14 Standalone` — Windows ROCm Dual RX 9070 XT Training, SFT & Fused-HIP Inference Recipe
 
-> **Scope:** Latest **`ODM V14 Standalone` Pure-`BF16` (`V3b` + Chat SFT + Native Fused RDNA4 `hiprtc` Unpack Kernel)** recipe only. For the full historical `V1–V13` recipes (`Qwen3-0.6B`, `Gemma-4-12B`, `Gemma-4-E2B`, Colab A100/G4), see [`archive/TRAINING_RECIPE_V1_TO_V13.md`](archive/TRAINING_RECIPE_V1_TO_V13.md).
+> **Scope:** Latest **`ODM V14 Standalone` Pure-`BF16` (`V3b` + Chat SFT + Native Fused RDNA4 `hiprtc` Unpack Kernel)** recipe only. For the full historical `V1–V13` recipes (`Qwen3-0.6B`, `Gemma-4-12B`, `Gemma-4-E2B`, Colab A100/G4), see [`archive/TRAINING_RECIPE_V1_TO_V13.md`](../archive/TRAINING_RECIPE_V1_TO_V13.md).
 
 ---
 

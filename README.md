@@ -90,7 +90,7 @@ $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.9,max_split_size_m
 python pack_v14_full_dataset.py
 
 # 2. Run 7-point pre-flight math, gradient, reload & HIP-Graph parity audit
-$env:HIP_VISIBLE_DEVICES = "0"; python audit_v14_standalone.py
+$env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/audit_v14_standalone.py
 
 # 3. Full Dual-GPU Exact-DDP Pretraining (24.5k tok/s, 8.89 GiB VRAM/GPU)
 python pretrain_v14_standalone_v3.py --name v14_full_standalone_500m --gpus 2 --steps 15260 --eval_every 500 --mb 4 --ga 4 --seq_len 1024 --lr 1e-3 --base_lr_mult 0.5
@@ -99,19 +99,19 @@ python pretrain_v14_standalone_v3.py --name v14_full_standalone_500m --gpus 2 --
 python sft_v14_chat.py --steps 750 --eval_every 150 --mb 8 --ga 4 --lr 1.5e-4
 
 # 5. Chat Duel & Max-Concurrency Benchmarks
-python eval_v14_vs_smollm2_10chat.py
-python bench_v14_vs_hfsmol_inference.py
-$env:HIP_VISIBLE_DEVICES = "0"; python bench_v14_vs_hfsmol_kv8.py
+python benchmarks/eval_v14_vs_smollm2_10chat.py
+python benchmarks/bench_v14_vs_hfsmol_inference.py
+$env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/bench_v14_vs_hfsmol_kv8.py
 ```
 
 ---
 
-## Active Files & Docs (Latest `V14 Standalone` Only)
+## Clean Folder Layout (Latest `V14 Standalone` Only)
 
-| Area | Files |
+| Folder / Area | Contents |
 | :--- | :--- |
-| **Model & Fused HIP Inference** | [`odm_v14_standalone.py`](odm_v14_standalone.py), [`hip_v14_fused_unpack.py`](hip_v14_fused_unpack.py), [`odm_v14_standalone_v2.py`](odm_v14_standalone_v2.py), [`odm_v14_standalone_v3.py`](odm_v14_standalone_v3.py) |
-| **Data, Pretraining & Chat SFT** | [`pack_v14_full_dataset.py`](pack_v14_full_dataset.py), [`pretrain_v14_standalone_v3.py`](pretrain_v14_standalone_v3.py), [`pretrain_v14_standalone.py`](pretrain_v14_standalone.py), [`sft_v14_chat.py`](sft_v14_chat.py) |
-| **Audits & Benchmarks** | [`audit_v14_standalone.py`](audit_v14_standalone.py), [`eval_v14_standalone.py`](eval_v14_standalone.py), [`eval_v14_vs_smollm2_10chat.py`](eval_v14_vs_smollm2_10chat.py), [`bench_v14_vs_hfsmol_inference.py`](bench_v14_vs_hfsmol_inference.py), [`bench_v14_vs_hfsmol_kv8.py`](bench_v14_vs_hfsmol_kv8.py) |
-| **Latest Docs** | [`TRAINING_RECIPE.md`](TRAINING_RECIPE.md), [`CHAIN_OF_THOUGHTS.md`](CHAIN_OF_THOUGHTS.md), [`V14_ISSUES_AND_FIXES.md`](V14_ISSUES_AND_FIXES.md) |
-| **Full `V1–V13` Build History** | [`archive/`](archive/) *(contains all retired V1–V13 scripts, benchmarks, `CHAIN_OF_THOUGHTS_V1_TO_V13.md`, `TRAINING_RECIPE_V1_TO_V13.md`, `ISSUES_AND_FIXES_V1_TO_V12.md`, `REPORT.md`, and `PAPER_DRAFT.md`)* |
+| **Root (Core Model & Training)** | [`odm_v14_standalone.py`](odm_v14_standalone.py), [`hip_v14_fused_unpack.py`](hip_v14_fused_unpack.py), [`odm_v14_standalone_v2.py`](odm_v14_standalone_v2.py), [`odm_v14_standalone_v3.py`](odm_v14_standalone_v3.py), [`pack_v14_full_dataset.py`](pack_v14_full_dataset.py), [`pretrain_v14_standalone_v3.py`](pretrain_v14_standalone_v3.py), [`pretrain_v14_standalone.py`](pretrain_v14_standalone.py), [`sft_v14_chat.py`](sft_v14_chat.py) |
+| **[`benchmarks/`](benchmarks/)** | [`audit_v14_standalone.py`](benchmarks/audit_v14_standalone.py), [`eval_v14_standalone.py`](benchmarks/eval_v14_standalone.py), [`eval_v14_vs_smollm2_10chat.py`](benchmarks/eval_v14_vs_smollm2_10chat.py), [`bench_v14_vs_hfsmol_inference.py`](benchmarks/bench_v14_vs_hfsmol_inference.py), [`bench_v14_vs_hfsmol_kv8.py`](benchmarks/bench_v14_vs_hfsmol_kv8.py) |
+| **[`audits/`](audits/)** | All verified V14 audit, duel & benchmark JSONs (`v14_preflight_audit.json`, `v14_full_standalone_500m_audit.json`, `v14_chat_sft_audit.json`, `v14_chat_sft_vs_smollm2_10chat_duel.json`, `v14_vs_hfsmol_inference_bench.json`, `v14_vs_hfsmol_kv8_bench.json`, `v14_fused_hip_4mode_bench.json`) |
+| **[`docs/`](docs/)** | [`TRAINING_RECIPE.md`](docs/TRAINING_RECIPE.md), [`CHAIN_OF_THOUGHTS.md`](docs/CHAIN_OF_THOUGHTS.md), [`V14_ISSUES_AND_FIXES.md`](docs/V14_ISSUES_AND_FIXES.md) |
+| **[`archive/`](archive/)** | Full `V1–V13` build history & retired scripts (`CHAIN_OF_THOUGHTS_V1_TO_V13.md`, `TRAINING_RECIPE_V1_TO_V13.md`, `ISSUES_AND_FIXES_V1_TO_V12.md`, `REPORT.md`, `PAPER_DRAFT.md`) |
