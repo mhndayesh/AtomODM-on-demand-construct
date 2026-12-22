@@ -1,6 +1,12 @@
 # Atom ODC — On-Demand Construct Language Model
 
+[![Hugging Face Model](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-AtomODC--on--demand--construct-FFD21E?style=for-the-badge)](https://huggingface.co/mhndayesh/AtomODC-on-demand-construct)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-00F0C8?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
+[![Precision: Pure BF16](https://img.shields.io/badge/Precision-Pure_BF16_(Zero_Quantization)-38BDF8?style=for-the-badge)](#)
+
 **`Atom ODC` is a 100% Teacher-Free, Pure-`BF16` Language Model (`169.6 MB`, Zero Quantization) that constructs each transformer layer on demand in `330 µs` — beating dense `SmolLM2-360M` (`724 MB`) on BOTH speed (`+20.7%` to `+36%`) AND VRAM (`-781 MB` / `-37%`) while holding only 1 layer (`19.7 MB`) in memory at a time.**
+
+> **Pretrained Weights & Model Card on Hugging Face:** [`mhndayesh/AtomODC-on-demand-construct`](https://huggingface.co/mhndayesh/AtomODC-on-demand-construct) (`atom_odc_500m_chat_sft_bf16.pt` & `atom_odc_500m_base_bf16.pt`, `169.63 MB` each, Pure `BF16`, zero quantization)
 
 ---
 
