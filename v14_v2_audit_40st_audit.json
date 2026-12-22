@@ -1,0 +1,169 @@
+{
+  "name": "v14_v2_audit_40st",
+  "engine": "v2_cached_fused",
+  "status": "complete",
+  "world": 2,
+  "steps": 6040,
+  "tokens_trained": 197918720,
+  "mb": 4,
+  "ga": 4,
+  "seq_len": 1024,
+  "train_sec": 68.12,
+  "avg_tok_s": 19241.3,
+  "avg_sync_ms": 954.11,
+  "peak_vram_gpu0_gib": 8.95,
+  "disk_standalone_mb": 169.63,
+  "cross_gpu_fp32_max_diff": 0.0,
+  "reloaded_5dom_eval": {
+    "geomean_ppl": 10.123,
+    "domains": {
+      "fineweb": 49.738,
+      "cosmopedia": 28.294,
+      "smoltalk": 7.87,
+      "opencode": 2.903,
+      "openmath": 3.307
+    }
+  },
+  "reload_ppl_diff": 0.0,
+  "history": [
+    {
+      "step": 6040,
+      "tokens_seen": 197918720,
+      "ce": 3.1163,
+      "ce_ema": 3.0051,
+      "z_loss": 0.01684,
+      "grad_norm": 0.321,
+      "tok_s": 21534.6,
+      "interval_tok_s": 21534.6,
+      "sync_ms": 954.1,
+      "vram_gib": 8.95,
+      "val": {
+        "geomean_ppl": 10.123,
+        "domains": {
+          "fineweb": 49.738,
+          "cosmopedia": 28.294,
+          "smoltalk": 7.87,
+          "opencode": 2.903,
+          "openmath": 3.307
+        }
+      },
+      "xray": {
+        "layer_rms": {
+          "L0": 0.3811,
+          "L7": 0.7624,
+          "L15": 1.0853,
+          "L23": 2.3299,
+          "L31": 4.6212,
+          "min": 0.3811,
+          "max": 4.6212
+        },
+        "logit_stats": {
+          "max_abs": 15.312,
+          "std": 2.546,
+          "finite": true
+        },
+        "mix_stats": {
+          "qkv": {
+            "alpha_l2_mean": 0.7533,
+            "alpha_layer_std": 0.3171,
+            "beta_l2_mean": 2.4662,
+            "dA_rms": 0.07943,
+            "C_rms": 0.08429
+          },
+          "o": {
+            "alpha_l2_mean": 0.7996,
+            "alpha_layer_std": 0.3879,
+            "beta_l2_mean": 1.8737,
+            "dA_rms": 0.04483,
+            "C_rms": 0.06809
+          },
+          "gu": {
+            "alpha_l2_mean": 0.8309,
+            "alpha_layer_std": 0.3775,
+            "beta_l2_mean": 1.756,
+            "dA_rms": 0.05152,
+            "C_rms": 0.06771
+          },
+          "dn": {
+            "alpha_l2_mean": 1.4876,
+            "alpha_layer_std": 0.7398,
+            "beta_l2_mean": 1.6626,
+            "dA_rms": 0.04572,
+            "C_rms": 0.06855
+          }
+        },
+        "svd_contrib_ratio": {
+          "gu": {
+            "L0": 0.0994,
+            "L15": 0.3979,
+            "L31": 0.3039
+          },
+          "dn": {
+            "L0": 0.0875,
+            "L15": 0.3874,
+            "L31": 0.3064
+          }
+        },
+        "param_norms": {
+          "final_norm": 34.463,
+          "embed_tokens.weight": 354.651,
+          "qkv_bank.bases": 79.984,
+          "gu_bank.bases": 145.216,
+          "gu_bank.U": 94.723,
+          "gu_bank.V": 38.214
+        },
+        "param_health": {
+          "total_params": 88929984,
+          "nan": 0,
+          "inf": 0
+        }
+      }
+    }
+  ],
+  "grad_log": [
+    {
+      "step": 6020,
+      "ce": 2.9897,
+      "ce_ema": 3.038,
+      "z": 0.01715,
+      "grad_norms": {
+        "final_norm": 0.00544,
+        "embed_tokens.weight": 0.1831,
+        "qkv_bank.bases": 0.16451,
+        "qkv_bank.dA": 0.01547,
+        "qkv_bank.C": 0.00846,
+        "qkv_bank.alpha": 0.00875,
+        "gu_bank.bases": 0.11386,
+        "gu_bank.dA": 0.01146,
+        "gu_bank.alpha": 0.00898,
+        "gu_bank.U": 0.02243,
+        "gu_bank.V": 0.02064,
+        "dn_bank.bases": 0.14527,
+        "dn_bank.U": 0.01441,
+        "dn_bank.V": 0.01197
+      }
+    },
+    {
+      "step": 6040,
+      "ce": 3.1163,
+      "ce_ema": 3.0051,
+      "z": 0.01684,
+      "grad_norms": {
+        "final_norm": 0.00639,
+        "embed_tokens.weight": 0.14811,
+        "qkv_bank.bases": 0.15997,
+        "qkv_bank.dA": 0.01456,
+        "qkv_bank.C": 0.00802,
+        "qkv_bank.alpha": 0.01075,
+        "gu_bank.bases": 0.11237,
+        "gu_bank.dA": 0.0113,
+        "gu_bank.alpha": 0.00729,
+        "gu_bank.U": 0.0222,
+        "gu_bank.V": 0.02016,
+        "dn_bank.bases": 0.14325,
+        "dn_bank.U": 0.01379,
+        "dn_bank.V": 0.0118
+      }
+    }
+  ]
+}

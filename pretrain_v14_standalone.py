@@ -270,19 +270,22 @@ def run_worker(args):
     # Identical initial weights across both ranks!
     torch.manual_seed(args.seed)
     cfg = V14Config(svd_rank=args.svd_rank, max_position_embeddings=max(2048, args.seq_len))
-    model = V14StandaloneLM(cfg, ckpt_build=args.ckpt_build).to(device)
+    if args.resume:
+        model = V14StandaloneLM.load_standalone_bf16(Path(args.resume), device, ckpt_build=args.ckpt_build)
+    else:
+        model = V14StandaloneLM(cfg, ckpt_build=args.ckpt_build).to(device)
     params = [p for p in model.parameters() if p.requires_grad]
     total_elems = sum(p.numel() for p in params)
 
     # Bounded pinned-RAM background prefetcher (<= 2 batches ahead = <2 MB RAM, 0.0 ms GPU data wait!)
     train_mm = np.memmap(OUT_DIR / "v14_full_13dom_train.bin", dtype=np.uint16, mode="r")
-    prefetcher = BoundedBatchPrefetcher(train_mm, args.mb, args.seq_len, seed=args.seed + 1009 * rank, maxsize=2)
+    prefetcher = BoundedBatchPrefetcher(train_mm, args.mb, args.seq_len, seed=args.seed + 1009 * rank + 7919 * args.start_step, maxsize=2)
     val_domains = torch.load(OUT_DIR / "v14_full_val_5dom.pt", map_location="cpu", weights_only=False)
 
-    # Attach SharedMemory + pre-allocated pinned staging buffers for fast multi-core half-split DDP sync!
+    # Attach SharedMemory + L3-cache-tiled multi-core half-split DDP sync!
     shm_grad = shm_ctrl = None
     grad_buf = ctrl_buf = None
-    flat_gpu = pin_send = pin_recv = None
+    flat_gpu = None
     half = total_elems // 2
     if world == 2:
         shm_grad = shared_memory.SharedMemory(name=args.shm_grad)
@@ -290,18 +293,18 @@ def run_worker(args):
         grad_buf = np.ndarray((2, total_elems), dtype=np.uint16, buffer=shm_grad.buf)
         ctrl_buf = np.ndarray((16,), dtype=np.int64, buffer=shm_ctrl.buf)
         flat_gpu = torch.empty(total_elems, dtype=torch.bfloat16, device=device)
-        pin_send = torch.empty(total_elems, dtype=torch.bfloat16, pin_memory=True)
-        pin_recv = torch.empty(total_elems, dtype=torch.bfloat16, pin_memory=True)
 
     def sync_barrier(slot_val: int):
         ctrl_buf[rank] = slot_val
         other = 1 - rank
         while ctrl_buf[other] < slot_val:
-            time.sleep(0.0001)
+            if ctrl_buf[2] < 0:
+                raise RuntimeError("Peer rank failed; aborting sync barrier cleanly.")
+            time.sleep(0.00005)
 
-    def allreduce_grads_ddp(step_id: int) -> float:
+    def allreduce_grads_ddp(step_idx: int) -> float:
         t_s = time.perf_counter()
-        # 1. Pack grads into flat GPU BF16 buffer -> single D2H directly into SHM (eliminates redundant pin_send copy!)
+        # 1. Pack grads into flat GPU BF16 buffer -> single D2H directly into SHM
         off = 0
         for p in params:
             n = p.numel()
@@ -312,20 +315,21 @@ def run_worker(args):
             off += n
         shm_t = torch.from_numpy(grad_buf).view(torch.bfloat16)
         shm_t[rank].copy_(flat_gpu, non_blocking=False)
-        sync_barrier(step_id * 3 - 2)
+        sync_barrier(step_idx * 3 - 2)
 
-        # 2. Half-split multi-core parallel averaging in-place into shm_t[0] (8 cores/rank = 16 cores total!)
+        # 2. L3-cache-tiled half-split multi-core FP32 averaging (fits in CPU L3 cache, zero 178MB RAM thrash!)
         s0, s1 = (0, half) if rank == 0 else (half, total_elems)
-        a_slice = shm_t[0, s0:s1].float()
-        b_slice = shm_t[1, s0:s1].float()
-        a_slice.add_(b_slice).mul_(0.5)
-        shm_t[0, s0:s1].copy_(a_slice.to(torch.bfloat16))
-        del a_slice, b_slice
-        sync_barrier(step_id * 3 - 1)
+        tile = 2_097_152  # 2M floats = 8 MB FP32 -> stays 100% inside CPU L3 cache!
+        for c0 in range(s0, s1, tile):
+            c1 = min(s1, c0 + tile)
+            a_t = shm_t[0, c0:c1].float()
+            a_t.add_(shm_t[1, c0:c1].float()).mul_(0.5)
+            shm_t[0, c0:c1].copy_(a_t.to(torch.bfloat16))
+        sync_barrier(step_idx * 3 - 1)
 
-        # 3. Single H2D directly from SHM -> GPU (eliminates redundant pin_recv copy!)
+        # 3. Single H2D directly from SHM -> GPU
         flat_gpu.copy_(shm_t[0], non_blocking=False)
-        sync_barrier(step_id * 3)
+        sync_barrier(step_idx * 3)
 
         off = 0
         for p in params:
@@ -337,14 +341,25 @@ def run_worker(args):
     groups = make_param_groups(model, peak_lr=args.lr, base_lr_mult=args.base_lr_mult, weight_decay=0.1)
     opt = torch.optim.AdamW(groups, fused=True)
     warmup = max(10, min(200, args.steps // 10))
+    resume_ramp = 50 if (args.resume and args.start_step > 0) else 0
 
     def lr_lambda(s: int) -> float:
+        # s is 0-indexed global step
         if s < warmup:
-            return float(s + 1) / float(warmup)
-        prog = float(s - warmup) / float(max(1, args.steps - warmup))
-        return 0.10 + 0.90 * 0.5 * (1.0 + math.cos(math.pi * prog))
+            base = float(s + 1) / float(warmup)
+        else:
+            prog = float(s - warmup) / float(max(1, args.steps - warmup))
+            base = 0.10 + 0.90 * 0.5 * (1.0 + math.cos(math.pi * prog))
+        # Gentle 50-step ramp on weight-only resume so fresh AdamW moments never shock weights!
+        if resume_ramp > 0 and s >= args.start_step and s < args.start_step + resume_ramp:
+            ramp = 0.10 + 0.90 * float(s - args.start_step + 1) / float(resume_ramp)
+            return base * ramp
+        return base
 
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda)
+    if args.start_step > 0:
+        for _ in range(args.start_step):
+            sched.step()
 
     sample_ids = torch.from_numpy(val_domains["fineweb"][: 2 * 256].reshape(2, 256).astype(np.int64)).to(device)
     if rank == 0:
@@ -362,11 +377,22 @@ def run_worker(args):
     sync_ms_list = []
     best_ppl = 1e9
     live_json_p = REPO / f"{args.name}_audit.json"
+    if rank == 0 and args.resume and live_json_p.exists():
+        try:
+            prev = json.loads(live_json_p.read_text(encoding="utf-8"))
+            history = [h for h in prev.get("history", []) if h["step"] <= args.start_step]
+            grad_log = [g for g in prev.get("grad_log", []) if g["step"] <= args.start_step]
+            best_ppl = float(prev.get("best_ppl", 1e9))
+        except Exception:
+            pass
 
+    ce_ema = None
     t0 = time.perf_counter()
     model.train()
+    local_step = 0
     try:
-        for st in range(1, args.steps + 1):
+        for st in range(args.start_step + 1, args.steps + 1):
+            local_step += 1
             opt.zero_grad(set_to_none=True)
             ce_step, z_step = 0.0, 0.0
             for _g in range(args.ga):
@@ -385,11 +411,13 @@ def run_worker(args):
                 z_step += z_c / float(args.ga)
                 del ids, inp, tgt, h, h_grad, w_grad
 
-            if world == 2:
-                sync_ms_list.append(allreduce_grads_ddp(st))
+            ce_ema = ce_step if ce_ema is None else (0.95 * ce_ema + 0.05 * ce_step)
 
-            # Log per-group grad norms right before clip/step on eval steps or step 20
-            if rank == 0 and (st == 20 or st in eval_steps):
+            if world == 2:
+                sync_ms_list.append(allreduce_grads_ddp(local_step))
+
+            # Log per-group grad norms right before clip/step on eval steps or local_step 20
+            if rank == 0 and (local_step == 20 or st in eval_steps):
                 gn_map = {}
                 for nm, p in model.named_parameters():
                     if p.grad is not None and nm in (
@@ -399,26 +427,26 @@ def run_worker(args):
                         "dn_bank.bases", "dn_bank.U", "dn_bank.V", "final_norm",
                     ):
                         gn_map[nm] = round(float(p.grad.float().norm().item()), 5)
-                grad_log.append({"step": st, "ce": round(ce_step, 4), "z": round(z_step, 5), "grad_norms": gn_map})
+                grad_log.append({"step": st, "ce": round(ce_step, 4), "ce_ema": round(ce_ema, 4), "z": round(z_step, 5), "grad_norms": gn_map})
 
             total_gn = float(torch.nn.utils.clip_grad_norm_(params, 1.0).item())
             opt.step()
             sched.step()
 
-            if rank == 0 and st == 20:
+            if rank == 0 and local_step == 20:
                 dt_now = time.perf_counter() - t0
-                tps = (st * world * args.mb * args.ga * args.seq_len) / max(dt_now, 1e-6)
+                tps = (local_step * world * args.mb * args.ga * args.seq_len) / max(dt_now, 1e-6)
                 vram = torch.cuda.max_memory_allocated(0) / (1024 ** 3)
                 s_ms = round(sum(sync_ms_list) / max(1, len(sync_ms_list)), 1) if sync_ms_list else 0.0
                 print(
-                    f"  [{args.name} | Step {st:4d}/{args.steps}] ce={ce_step:.3f} z={z_step:.5f} gnorm={total_gn:.2f} | "
+                    f"  [{args.name} | Step {st:4d}/{args.steps}] ce={ce_step:.3f} (ema={ce_ema:.3f}) z={z_step:.5f} gnorm={total_gn:.2f} | "
                     f"{tps:,.0f} tok/s (sync={s_ms}ms) | VRAM={vram:.2f} GiB",
                     flush=True,
                 )
 
             if st in eval_steps and rank == 0:
                 dt_now = time.perf_counter() - t0
-                tps = (st * world * args.mb * args.ga * args.seq_len) / max(dt_now, 1e-6)
+                tps = (local_step * world * args.mb * args.ga * args.seq_len) / max(dt_now, 1e-6)
                 ev = evaluate_5dom(model, val_domains, device, seq_len=512)
                 xray = collect_internal_numericals(model, sample_ids)
                 vram = torch.cuda.max_memory_allocated(0) / (1024 ** 3)
@@ -427,6 +455,7 @@ def run_worker(args):
                     "step": st,
                     "tokens_seen": st * world * args.mb * args.ga * args.seq_len,
                     "ce": round(ce_step, 4),
+                    "ce_ema": round(ce_ema, 4),
                     "z_loss": round(z_step, 5),
                     "grad_norm": round(total_gn, 3),
                     "tok_s": round(tps, 1),
@@ -437,7 +466,7 @@ def run_worker(args):
                 }
                 history.append(rec)
                 print(
-                    f"  [{args.name} | Step {st:4d}/{args.steps}] ce={ce_step:.3f} | {tps:,.0f} tok/s (sync={s_ms}ms) | "
+                    f"  [{args.name} | Step {st:4d}/{args.steps}] ce={ce_step:.3f} (ema={ce_ema:.3f}) | {tps:,.0f} tok/s (sync={s_ms}ms) | "
                     f"VRAM={vram:.2f} GiB | 5Dom PPL={ev['geomean_ppl']} | "
                     f"RMS=[{xray['layer_rms']['L0']},{xray['layer_rms']['L15']},{xray['layer_rms']['L31']}] | "
                     f"SVD_gu={xray['svd_contrib_ratio']['gu']['L15']} | NaN={xray['param_health']['nan']}",
@@ -488,16 +517,16 @@ def run_worker(args):
                 off += take
             u16_view = flat_fp32.cpu().numpy().view(np.uint16)
             grad_buf[rank, : len(u16_view)] = u16_view
-            sync_barrier(args.steps * 3 + 10)
+            sync_barrier(local_step * 3 + 10)
             if rank == 0:
                 a0 = grad_buf[0, : len(u16_view)].copy().view(np.float32)
                 a1 = grad_buf[1, : len(u16_view)].copy().view(np.float32)
                 cross_gpu_max_diff = float(np.max(np.abs(a0 - a1)))
-            sync_barrier(args.steps * 3 + 11)
+            sync_barrier(local_step * 3 + 11)
 
         train_sec = round(time.perf_counter() - t0, 2)
         if rank == 0:
-            avg_tps = round((args.steps * world * args.mb * args.ga * args.seq_len) / max(train_sec, 1e-6), 1)
+            avg_tps = round((local_step * world * args.mb * args.ga * args.seq_len) / max(train_sec, 1e-6), 1)
             peak_vram = round(torch.cuda.max_memory_allocated(0) / (1024 ** 3), 2)
             ckpt_p = OUT_DIR / f"{args.name}.pt"
             disk_mb = model.save_standalone_bf16(ckpt_p)
@@ -568,6 +597,10 @@ def run_worker(args):
                 f"CrossGPU_Diff={cross_gpu_max_diff:.2e} | Saved -> {out_p}",
                 flush=True,
             )
+    except Exception:
+        if ctrl_buf is not None:
+            ctrl_buf[2] = -1
+        raise
     finally:
         prefetcher.close()
         if shm_grad is not None:
@@ -591,6 +624,8 @@ def main():
     ap.add_argument("--lr", type=float, default=1.0e-3)
     ap.add_argument("--base_lr_mult", type=float, default=0.5)
     ap.add_argument("--seed", type=int, default=1414)
+    ap.add_argument("--resume", type=str, default="")
+    ap.add_argument("--start_step", type=int, default=0)
     ap.add_argument("--ckpt_build", action="store_true")
     ap.add_argument("--gen_samples", action="store_true")
     # Internal worker flags
@@ -653,17 +688,19 @@ def main():
                 "--name", args.name, "--steps", str(args.steps), "--eval_every", str(args.eval_every),
                 "--mb", str(args.mb), "--ga", str(args.ga), "--seq_len", str(args.seq_len),
                 "--svd_rank", str(args.svd_rank), "--lr", str(args.lr), "--base_lr_mult", str(args.base_lr_mult),
-                "--seed", str(args.seed),
+                "--seed", str(args.seed), "--start_step", str(args.start_step),
             ]
+            if args.resume:
+                c.extend(["--resume", args.resume])
             if ckpt:
                 c.append("--ckpt_build")
             if args.gen_samples and rank == 0:
                 c.append("--gen_samples")
             return c
 
-        # GPU 0 (secondary, 14.5 GiB cap), GPU 1 (display, 13.0 GiB cap + ckpt_build for safe headroom!)
+        # Both GPUs honor args.ckpt_build (at mb=4, L=1024 uncheckpointed fits cleanly < 11.5 GiB on Display GPU 1!)
         p0 = subprocess.Popen(build_cmd(0, 14.5, args.ckpt_build), env=env0)
-        p1 = subprocess.Popen(build_cmd(1, 13.0, True), env=env1)
+        p1 = subprocess.Popen(build_cmd(1, 13.0, args.ckpt_build), env=env1)
         assign_process_to_job(job, p0.pid)
         assign_process_to_job(job, p1.pid)
         rc0, rc1 = p0.wait(), p1.wait()
