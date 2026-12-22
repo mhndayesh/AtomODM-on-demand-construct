@@ -170,40 +170,45 @@ class V14FuncGenBank(nn.Module):
         return sum(p.numel() for p in self.parameters()) * 2
 
     def build_layer_bf16(self, l: int) -> torch.Tensor:
-        """On-the-spot dense BF16 weight matrix reconstruction (for training / long prefill)."""
-        B_bf = self.bases.to(torch.bfloat16)
-        a_w = self.alpha[l].to(torch.bfloat16).view(self.num_bases, 1, 1)
-        b_w = self.beta[l].to(torch.bfloat16).view(self.num_bases, 1, 1)
+        """On-the-spot dense BF16 weight matrix reconstruction (for training / prefill / high-B decode)."""
+        B_bf = self.bases if self.bases.dtype == torch.bfloat16 else self.bases.to(torch.bfloat16)
+        if self._inf_ready:
+            a_w = self._alpha_bf[l].view(self.num_bases, 1, 1)
+            b_w = self._beta_bf[l].view(self.num_bases, 1, 1)
+            A, B, C, D = self._A_bf[l], self._B_bf[l], self._C_bf[l], self._D_bf[l]
+            U_l = self._U_bf[l] if self.U is not None else None
+            V_l = self._V_bf[l] if self.V is not None else None
+        else:
+            a_w = self.alpha[l].to(torch.bfloat16).view(self.num_bases, 1, 1)
+            b_w = self.beta[l].to(torch.bfloat16).view(self.num_bases, 1, 1)
+            A = self.eye_b + self.dA[l].to(torch.bfloat16)
+            B = self.eye_b + self.dB[l].to(torch.bfloat16)
+            C = self.C[l].to(torch.bfloat16)
+            D = self.D[l].to(torch.bfloat16)
+            U_l = self.U[l].to(torch.bfloat16) if self.U is not None else None
+            V_l = self.V[l].to(torch.bfloat16) if self.V is not None else None
         M1 = (a_w * B_bf).sum(dim=0)
         M2 = torch.roll((b_w * B_bf).sum(dim=0), shifts=(self.shift_r, self.shift_c), dims=(0, 1))
-        A = self.eye_b + self.dA[l].to(torch.bfloat16)
-        B = self.eye_b + self.dB[l].to(torch.bfloat16)
-        C = self.C[l].to(torch.bfloat16)
-        D = self.D[l].to(torch.bfloat16)
         W = apply_block_diag_left(A, apply_block_diag_right_t(M1, B)) + apply_block_diag_left(C, apply_block_diag_right_t(M2, D))
-        if self.U is not None:
-            W = W + torch.matmul(self.U[l].to(torch.bfloat16), self.V[l].to(torch.bfloat16))
+        if U_l is not None:
+            W = W + torch.matmul(U_l, V_l)
         return W
 
     @torch.no_grad()
     def prepare_for_inference(self):
-        """Pre-cast all parameters to BF16 buffers once so decode never casts FP32->BF16."""
-        self.register_buffer("_bases_bf", self.bases.detach().to(torch.bfloat16).contiguous(), persistent=False)
-        # Flatten bases as [K*od, id] so ONE single GEMM multiplies x against ALL 3 bases at once!
-        self.register_buffer(
-            "_bases_flat_bf",
-            self._bases_bf.view(self.num_bases * self.out_dim, self.in_dim).contiguous(),
-            persistent=False,
-        )
+        """Zero-copy BF16 inference setup (never duplicates bases/adapters when already BF16)."""
+        b_src = self.bases.data if (self.bases.dtype == torch.bfloat16 and self.bases.is_contiguous()) else self.bases.detach().to(torch.bfloat16).contiguous()
+        # Zero-copy view [K*od, id] so ONE single GEMM multiplies x against ALL 3 bases at once!
+        self.register_buffer("_bases_flat_bf", b_src.view(self.num_bases * self.out_dim, self.in_dim), persistent=False)
         self.register_buffer("_A_bf", (self.eye_b.unsqueeze(0) + self.dA.detach().to(torch.bfloat16)).contiguous(), persistent=False)
         self.register_buffer("_B_bf", (self.eye_b.unsqueeze(0) + self.dB.detach().to(torch.bfloat16)).contiguous(), persistent=False)
-        self.register_buffer("_C_bf", self.C.detach().to(torch.bfloat16).contiguous(), persistent=False)
-        self.register_buffer("_D_bf", self.D.detach().to(torch.bfloat16).contiguous(), persistent=False)
-        self.register_buffer("_alpha_bf", self.alpha.detach().to(torch.bfloat16).contiguous(), persistent=False)
-        self.register_buffer("_beta_bf", self.beta.detach().to(torch.bfloat16).contiguous(), persistent=False)
+        self.register_buffer("_C_bf", self.C.data if (self.C.dtype == torch.bfloat16 and self.C.is_contiguous()) else self.C.detach().to(torch.bfloat16).contiguous(), persistent=False)
+        self.register_buffer("_D_bf", self.D.data if (self.D.dtype == torch.bfloat16 and self.D.is_contiguous()) else self.D.detach().to(torch.bfloat16).contiguous(), persistent=False)
+        self.register_buffer("_alpha_bf", self.alpha.data if (self.alpha.dtype == torch.bfloat16 and self.alpha.is_contiguous()) else self.alpha.detach().to(torch.bfloat16).contiguous(), persistent=False)
+        self.register_buffer("_beta_bf", self.beta.data if (self.beta.dtype == torch.bfloat16 and self.beta.is_contiguous()) else self.beta.detach().to(torch.bfloat16).contiguous(), persistent=False)
         if self.U is not None:
-            self.register_buffer("_U_bf", self.U.detach().to(torch.bfloat16).contiguous(), persistent=False)
-            self.register_buffer("_V_bf", self.V.detach().to(torch.bfloat16).contiguous(), persistent=False)
+            self.register_buffer("_U_bf", self.U.data if (self.U.dtype == torch.bfloat16 and self.U.is_contiguous()) else self.U.detach().to(torch.bfloat16).contiguous(), persistent=False)
+            self.register_buffer("_V_bf", self.V.data if (self.V.dtype == torch.bfloat16 and self.V.is_contiguous()) else self.V.detach().to(torch.bfloat16).contiguous(), persistent=False)
         self._inf_ready = True
 
     def linear_vector_first(self, x: torch.Tensor, l: int) -> torch.Tensor:
@@ -470,23 +475,36 @@ class V14StandaloneLM(nn.Module):
         return round(path.stat().st_size / (1024 ** 2), 2)
 
     @classmethod
-    def load_standalone_bf16(cls, path: Path, device: torch.device, ckpt_build: bool = False) -> "V14StandaloneLM":
-        payload = torch.load(path, map_location=device, weights_only=True)
+    def load_standalone_bf16(
+        cls,
+        path: Path,
+        device: torch.device,
+        ckpt_build: bool = False,
+        inference_bf16: bool = False,
+    ) -> "V14StandaloneLM":
+        payload = torch.load(path, map_location="cpu", weights_only=True)
         cfg = V14Config(**payload["cfg"])
-        m = cls(cfg, ckpt_build=ckpt_build).to(device)
+        m = cls(cfg, ckpt_build=ckpt_build)
+        if inference_bf16:
+            m = m.to(dtype=torch.bfloat16)
+        m = m.to(device)
         with torch.no_grad():
-            m.embed_tokens.weight.copy_(payload["embed_tokens"].to(m.embed_tokens.weight.dtype))
-            m.in_norms.copy_(payload["in_norms"].to(m.in_norms.dtype))
-            m.post_attn_norms.copy_(payload["post_attn_norms"].to(m.post_attn_norms.dtype))
-            m.post_norms.copy_(payload["post_norms"].to(m.post_norms.dtype))
-            m.post_mlp_norms.copy_(payload["post_mlp_norms"].to(m.post_mlp_norms.dtype))
-            m.q_norms.copy_(payload["q_norms"].to(m.q_norms.dtype))
-            m.k_norms.copy_(payload["k_norms"].to(m.k_norms.dtype))
-            m.final_norm.copy_(payload["final_norm"].to(m.final_norm.dtype))
+            m.embed_tokens.weight.copy_(payload["embed_tokens"].to(device=device, dtype=m.embed_tokens.weight.dtype))
+            m.in_norms.copy_(payload["in_norms"].to(device=device, dtype=m.in_norms.dtype))
+            m.post_attn_norms.copy_(payload["post_attn_norms"].to(device=device, dtype=m.post_attn_norms.dtype))
+            m.post_norms.copy_(payload["post_norms"].to(device=device, dtype=m.post_norms.dtype))
+            m.post_mlp_norms.copy_(payload["post_mlp_norms"].to(device=device, dtype=m.post_mlp_norms.dtype))
+            m.q_norms.copy_(payload["q_norms"].to(device=device, dtype=m.q_norms.dtype))
+            m.k_norms.copy_(payload["k_norms"].to(device=device, dtype=m.k_norms.dtype))
+            m.final_norm.copy_(payload["final_norm"].to(device=device, dtype=m.final_norm.dtype))
             for nm in ("qkv_bank", "o_bank", "gu_bank", "dn_bank"):
                 bk = getattr(m, nm)
                 for k, v in payload[nm].items():
-                    getattr(bk, k).data.copy_(v.to(getattr(bk, k).dtype))
+                    getattr(bk, k).data.copy_(v.to(device=device, dtype=getattr(bk, k).dtype))
+        if inference_bf16:
+            m.eval()
+            for p in m.parameters():
+                p.requires_grad_(False)
         return m
 
 
@@ -498,37 +516,53 @@ class V14HipGraphGenerator:
         captured into ONE single ROCm HIP Graph (`torch.cuda.CUDAGraph`) with static KV cache!
     """
 
-    def __init__(self, model: V14StandaloneLM, batch_size: int = 1, max_seq_len: int = 512):
+    def __init__(
+        self,
+        model: V14StandaloneLM,
+        batch_size: int = 1,
+        max_seq_len: int = 512,
+        decode_mode: str = "auto",
+    ):
         self.model = model.eval()
         self.cfg = model.cfg
         self.B = batch_size
         self.max_seq_len = max_seq_len
         self.device = next(model.parameters()).device
+        if decode_mode == "auto":
+            # B <= 32: bandwidth-bound -> Vector-First HIP Graph (0.0 MB dense layers!)
+            # B >= 64: compute-bound   -> 1-Layer-At-A-Time On-Demand Build (19.7 MB temp, dropped immediately, no graph pool bloat!)
+            self.decode_mode = "vector_first" if batch_size <= 32 else "layer_by_layer"
+        else:
+            self.decode_mode = decode_mode
 
-        # Pre-cast all banks + norms + embeddings to BF16 once
+        # Zero-copy BF16 views when model is already pure BF16 (otherwise pre-cast once)
+        def _as_bf(t: torch.Tensor) -> torch.Tensor:
+            return t.data if (t.dtype == torch.bfloat16 and t.is_contiguous()) else t.detach().to(torch.bfloat16).contiguous()
+
         for bk in (model.qkv_bank, model.o_bank, model.gu_bank, model.dn_bank):
             bk.prepare_for_inference()
-        self.emb_bf = model.embed_tokens.weight.detach().to(torch.bfloat16).contiguous()
-        self.in_norms_bf = model.in_norms.detach().to(torch.bfloat16).contiguous()
-        self.post_attn_norms_bf = model.post_attn_norms.detach().to(torch.bfloat16).contiguous()
-        self.post_norms_bf = model.post_norms.detach().to(torch.bfloat16).contiguous()
-        self.post_mlp_norms_bf = model.post_mlp_norms.detach().to(torch.bfloat16).contiguous()
-        self.q_norms_bf = model.q_norms.detach().to(torch.bfloat16).contiguous()
-        self.k_norms_bf = model.k_norms.detach().to(torch.bfloat16).contiguous()
-        self.final_norm_bf = model.final_norm.detach().to(torch.bfloat16).contiguous()
+        self.emb_bf = _as_bf(model.embed_tokens.weight)
+        self.in_norms_bf = _as_bf(model.in_norms)
+        self.post_attn_norms_bf = _as_bf(model.post_attn_norms)
+        self.post_norms_bf = _as_bf(model.post_norms)
+        self.post_mlp_norms_bf = _as_bf(model.post_mlp_norms)
+        self.q_norms_bf = _as_bf(model.q_norms)
+        self.k_norms_bf = _as_bf(model.k_norms)
+        self.final_norm_bf = _as_bf(model.final_norm)
 
         # Static KV cache [L, B, hkv, max_seq_len, hd]
         cfg = self.cfg
         self.k_cache = torch.zeros(cfg.num_hidden_layers, batch_size, cfg.num_key_value_heads, max_seq_len, cfg.head_dim, dtype=torch.bfloat16, device=self.device)
         self.v_cache = torch.zeros_like(self.k_cache)
 
-        # Static HIP-Graph I/O buffers
+        # Static I/O buffers
         self.g_tok = torch.zeros(batch_size, 1, dtype=torch.long, device=self.device)
         self.g_pos = torch.zeros(1, dtype=torch.long, device=self.device)
         self.g_attn_mask = torch.zeros(1, 1, 1, max_seq_len, dtype=torch.bfloat16, device=self.device)
         self.g_logits = torch.zeros(batch_size, cfg.vocab_size, dtype=torch.bfloat16, device=self.device)
         self.graph: Optional[torch.cuda.CUDAGraph] = None
-        self._capture_decode_graph()
+        if self.decode_mode == "vector_first":
+            self._capture_decode_graph()
 
     @torch.no_grad()
     def _decode_step_body(self):
@@ -568,6 +602,60 @@ class V14HipGraphGenerator:
 
         x = F.rms_norm(x, (d,), self.final_norm_bf, cfg.rms_norm_eps)
         self.g_logits.copy_(F.linear(x[:, 0, :], self.emb_bf))
+
+    @torch.no_grad()
+    def _decode_step_layer_by_layer(self, pos_int: int):
+        """
+        High-Concurrency True On-Demand Decode (B >= 64):
+        Builds ONLY 1 layer at a time (19.7 MB), runs all B distinct conversations
+        through that layer via fast WMMA GEMM, then immediately drops the layer!
+        Uses 6x fewer FLOPs than vector-first and ZERO HIP-Graph private memory pool!
+        """
+        cfg = self.cfg
+        d, hq, hkv, hd = cfg.hidden_size, cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim
+        q_dim, kv_dim = hq * hd, hkv * hd
+        B = self.B
+
+        x = F.embedding(self.g_tok, self.emb_bf)  # [B, 1, d]
+        cos = self.model.rope_cos[:, :, pos_int : pos_int + 1, :]
+        sin = self.model.rope_sin[:, :, pos_int : pos_int + 1, :]
+        kv_end = pos_int + 1
+
+        for l in range(cfg.num_hidden_layers):
+            W_qkv, W_o, W_gu, W_dn = self.model._build_4(l)
+            h = F.rms_norm(x, (d,), self.in_norms_bf[l], cfg.rms_norm_eps)
+            qkv = F.linear(h, W_qkv)
+            q = F.rms_norm(qkv[..., :q_dim].view(B, 1, hq, hd).contiguous(), (hd,), self.q_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
+            k = F.rms_norm(qkv[..., q_dim : q_dim + kv_dim].view(B, 1, hkv, hd).contiguous(), (hd,), self.k_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
+            v = qkv[..., q_dim + kv_dim :].view(B, 1, hkv, hd).transpose(1, 2)
+            q, k = apply_rope(q, k, cos, sin)
+
+            self.k_cache[l, :, :, pos_int : pos_int + 1, :].copy_(k)
+            self.v_cache[l, :, :, pos_int : pos_int + 1, :].copy_(v)
+
+            attn_out = F.scaled_dot_product_attention(
+                q, self.k_cache[l, :, :, :kv_end, :], self.v_cache[l, :, :, :kv_end, :], enable_gqa=True
+            )
+            attn_out = attn_out.transpose(1, 2).contiguous().view(B, 1, d)
+            x = x + F.rms_norm(F.linear(attn_out, W_o), (d,), self.post_attn_norms_bf[l], cfg.rms_norm_eps)
+
+            h = F.rms_norm(x, (d,), self.post_norms_bf[l], cfg.rms_norm_eps)
+            gu = F.linear(h, W_gu)
+            act = F.silu(gu[..., : cfg.intermediate_size]) * gu[..., cfg.intermediate_size :]
+            x = x + F.rms_norm(F.linear(act, W_dn), (d,), self.post_mlp_norms_bf[l], cfg.rms_norm_eps)
+            del W_qkv, W_o, W_gu, W_dn
+
+        x = F.rms_norm(x, (d,), self.final_norm_bf, cfg.rms_norm_eps)
+        self.g_logits.copy_(F.linear(x[:, 0, :], self.emb_bf))
+
+    @torch.no_grad()
+    def _step_decode(self, pos: int):
+        if self.graph is not None:
+            self.g_pos.fill_(pos)
+            self.g_attn_mask[:, :, :, pos] = 0.0
+            self.graph.replay()
+        else:
+            self._decode_step_layer_by_layer(pos)
 
     @torch.no_grad()
     def _capture_decode_graph(self):
@@ -627,7 +715,12 @@ class V14HipGraphGenerator:
         return F.linear(x[:, -1, :], self.emb_bf)
 
     @torch.no_grad()
-    def generate_greedy(self, input_ids: torch.Tensor, max_new_tokens: int = 64) -> torch.Tensor:
+    def generate_greedy(
+        self,
+        input_ids: torch.Tensor,
+        max_new_tokens: int = 64,
+        stop_token_ids: Optional[set[int]] = None,
+    ) -> torch.Tensor:
         B, S = input_ids.shape
         logits = self.prefill(input_ids)
         next_tok = logits.argmax(dim=-1, keepdim=True)
@@ -636,15 +729,84 @@ class V14HipGraphGenerator:
         self.g_attn_mask.fill_(-1e4)
         self.g_attn_mask[:, :, :, :S] = 0.0
 
+        if stop_token_ids is not None and B == 1 and int(next_tok.item()) in stop_token_ids:
+            return torch.cat(out, dim=1)
+
         for step in range(max_new_tokens - 1):
             pos = S + step
             if pos >= self.max_seq_len:
                 break
             self.g_tok.copy_(next_tok)
+            self._step_decode(pos)
+            next_tok = self.g_logits.argmax(dim=-1, keepdim=True)
+            out.append(next_tok.clone())
+            if stop_token_ids is not None and B == 1 and int(next_tok.item()) in stop_token_ids:
+                break
+
+        return torch.cat(out, dim=1)
+
+    @torch.no_grad()
+    def chat(
+        self,
+        tokenizer,
+        user_message: str,
+        system_prompt: str = "You are a helpful, friendly, and concise AI assistant.",
+        max_new_tokens: int = 160,
+        temperature: float = 0.6,
+        top_p: float = 0.9,
+        repetition_penalty: float = 1.15,
+    ) -> tuple[str, int]:
+        """Standard ChatML chat helper with immediate `<|im_end|>` / EOS stopping."""
+        assert self.B == 1, "chat() expects batch_size=1"
+        stop_ids = {int(tokenizer.eos_token_id)}
+        im_end = tokenizer.convert_tokens_to_ids("<|im_end|>")
+        if isinstance(im_end, int) and im_end >= 0:
+            stop_ids.add(im_end)
+
+        prompt = (
+            f"<|im_start|>system\n{system_prompt}<|im_end|>\n"
+            f"<|im_start|>user\n{user_message}<|im_end|>\n"
+            f"<|im_start|>assistant\n"
+        )
+        ids = tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        S = ids.shape[1]
+        logits = self.prefill(ids)[0]
+        generated: list[int] = []
+
+        def _sample(lg: torch.Tensor) -> int:
+            l = lg.float().clone()
+            if repetition_penalty != 1.0 and generated:
+                uniq = list(set(generated))
+                vals = l[uniq]
+                l[uniq] = torch.where(vals < 0, vals * repetition_penalty, vals / repetition_penalty)
+            if temperature <= 1e-5:
+                return int(l.argmax().item())
+            probs = F.softmax(l / temperature, dim=-1)
+            sp, sidx = torch.sort(probs, descending=True)
+            cdf = torch.cumsum(sp, dim=-1)
+            mask = cdf > top_p
+            mask[..., 1:] = mask[..., :-1].clone()
+            mask[..., 0] = False
+            sp[mask] = 0.0
+            sp /= sp.sum()
+            return int(sidx[torch.multinomial(sp, 1)].item())
+
+        nxt = _sample(logits)
+        self.g_attn_mask.fill_(-1e4)
+        self.g_attn_mask[:, :, :, :S] = 0.0
+
+        for step in range(max_new_tokens):
+            if nxt in stop_ids:
+                break
+            generated.append(nxt)
+            pos = S + step
+            if pos >= self.max_seq_len:
+                break
+            self.g_tok.fill_(nxt)
             self.g_pos.fill_(pos)
             self.g_attn_mask[:, :, :, pos] = 0.0
             self.graph.replay()
-            next_tok = self.g_logits.argmax(dim=-1, keepdim=True)
-            out.append(next_tok.clone())
+            nxt = _sample(self.g_logits[0])
 
-        return torch.cat(out, dim=1)
+        text = tokenizer.decode(generated, skip_special_tokens=True).strip()
+        return text, len(generated)

@@ -1,0 +1,47 @@
+{
+  "base_ckpt": "C:\\Users\\mhnda\\.gemini\\antigravity\\scratch\\rlan_benchmark\\checkpoints\\v14_standalone_pretrain\\v14_full_standalone_500m_best.pt",
+  "best_chat_val_ppl": 7.723,
+  "train_sec": 947.8,
+  "history": [
+    {
+      "step": 150,
+      "asst_ce": 2.2181,
+      "ce_ema": 2.0802,
+      "chat_val_ppl": 8.088,
+      "tok_s": 24712.7,
+      "vram_gib": 8.7
+    },
+    {
+      "step": 300,
+      "asst_ce": 1.8185,
+      "ce_ema": 2.0138,
+      "chat_val_ppl": 7.927,
+      "tok_s": 25362.5,
+      "vram_gib": 8.7
+    },
+    {
+      "step": 450,
+      "asst_ce": 2.0089,
+      "ce_ema": 1.8748,
+      "chat_val_ppl": 7.828,
+      "tok_s": 25742.0,
+      "vram_gib": 8.7
+    },
+    {
+      "step": 600,
+      "asst_ce": 1.8592,
+      "ce_ema": 1.8935,
+      "chat_val_ppl": 7.745,
+      "tok_s": 25941.9,
+      "vram_gib": 8.7
+    },
+    {
+      "step": 750,
+      "asst_ce": 1.8156,
+      "ce_ema": 1.786,
+      "chat_val_ppl": 7.723,
+      "tok_s": 26059.7,
+      "vram_gib": 8.7
+    }
+  ]
+}

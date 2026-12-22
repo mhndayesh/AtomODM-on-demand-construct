@@ -1,0 +1,109 @@
+{
+  "prompt_len": 32,
+  "gen_tokens": 128,
+  "hf_smollm2_360m": {
+    "model": "HuggingFaceTB/SmolLM2-360M-Instruct (Dense BF16)",
+    "weight_vram_mb": 690.12,
+    "dense_layers_mb": 630.0,
+    "results": [
+      {
+        "batch": 1,
+        "tok_s": 53.1,
+        "ms_per_step": 18.83,
+        "vram_gib": 0.769,
+        "status": "ok"
+      },
+      {
+        "batch": 64,
+        "tok_s": 3353.0,
+        "ms_per_step": 19.09,
+        "vram_gib": 1.215,
+        "status": "ok"
+      },
+      {
+        "batch": 128,
+        "tok_s": 6487.7,
+        "ms_per_step": 19.73,
+        "vram_gib": 1.668,
+        "status": "ok"
+      },
+      {
+        "batch": 256,
+        "tok_s": 11759.4,
+        "ms_per_step": 21.77,
+        "vram_gib": 2.574,
+        "status": "ok"
+      },
+      {
+        "batch": 512,
+        "tok_s": 15475.4,
+        "ms_per_step": 33.08,
+        "vram_gib": 4.392,
+        "status": "ok"
+      },
+      {
+        "batch": 1024,
+        "tok_s": 16640.4,
+        "ms_per_step": 61.54,
+        "vram_gib": 8.019,
+        "status": "ok"
+      }
+    ]
+  },
+  "v14_standalone": {
+    "model": "ODM V14 Standalone Pure-BF16 (Vector-First HIP-Graph)",
+    "disk_mb": 169.64,
+    "weight_vram_mb": 169.62,
+    "body_32layers_mb": 79.38,
+    "results": [
+      {
+        "batch": 1,
+        "mode": "vector_first",
+        "tok_s": 72.2,
+        "ms_per_step": 13.85,
+        "vram_gib": 0.484,
+        "status": "ok"
+      },
+      {
+        "batch": 64,
+        "mode": "layer_by_layer",
+        "tok_s": 844.7,
+        "ms_per_step": 75.76,
+        "vram_gib": 0.853,
+        "status": "ok"
+      },
+      {
+        "batch": 128,
+        "mode": "layer_by_layer",
+        "tok_s": 1633.6,
+        "ms_per_step": 78.36,
+        "vram_gib": 1.3,
+        "status": "ok"
+      },
+      {
+        "batch": 256,
+        "mode": "layer_by_layer",
+        "tok_s": 3080.5,
+        "ms_per_step": 83.1,
+        "vram_gib": 2.216,
+        "status": "ok"
+      },
+      {
+        "batch": 512,
+        "mode": "layer_by_layer",
+        "tok_s": 5389.3,
+        "ms_per_step": 95.0,
+        "vram_gib": 4.082,
+        "status": "ok"
+      },
+      {
+        "batch": 1024,
+        "mode": "layer_by_layer",
+        "tok_s": 9210.2,
+        "ms_per_step": 111.18,
+        "vram_gib": 7.821,
+        "status": "ok"
+      }
+    ]
+  }
+}

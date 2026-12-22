@@ -1,0 +1,60 @@
+{
+  "prompts": [
+    "Hi! Who are you and what can you help me with today?",
+    "What is the capital of France, and what is it famous for?",
+    "Give me 3 quick tips for getting better sleep at night.",
+    "Explain why the sky looks blue during the day in simple words.",
+    "I have eggs, tomatoes, and cheese in my fridge. What quick breakfast can I make?",
+    "What is the difference between a fruit and a vegetable?",
+    "Write a short, polite message to my boss saying I am sick and need the day off.",
+    "Why do we have four seasons in a year?",
+    "Suggest 3 fun weekend hobbies that don't cost a lot of money.",
+    "Tell me a short 3-sentence bedtime story about a brave little cat."
+  ],
+  "hf_smollm2_360m": {
+    "model": "SmolLM2-360M-Instruct (724 MB dense BF16, 4T tokens)",
+    "tok_s": 135.7,
+    "vram_gib": 0.851,
+    "answers": [
+      "Hello! I'm an advanced language model developed by Hugging Face. My purpose is to assist users in understanding various aspects of natural language processing (NLP), machine learning, and conversational interfaces. You might find my responses useful for tasks like:\n\n1. Language translation or interpretation between different languages.\n2. Sentiment analysis on texts, which involves determining the emotional tone of a piece of writing.\n3. Text summarization where I cut down long documents into shorter ones while maintaining their core meaning.\n4. Topic modeling which helps identify",
+      "The capital of France is Paris. It's known for its historical landmarks like the Eiffel Tower, Louvre Museum, Notre-Dame Cathedral, and Montmartre neighborhood.",
+      "1. Maintain a regular sleep schedule: Try to go to bed and wake up at the same time every day, including weekends.\n\n2. Create a relaxing bedtime routine: Engage in activities that promote relaxation such as reading, taking a warm bath or practicing deep breathing exercises before bed.\n\n3. Limit caffeine intake during the evening hours: Avoid consuming caffeinated drinks like coffee, tea, soda, chocolate and energy drinks late in the afternoon until well into the evening.",
+      "The sky appears blue because of something called Rayleigh scattering and how light interacts with Earth's atmosphere. When sunlight enters our atmosphere it is made up of many different colors which mix together to make white light. Blue light has shorter wavelengths so when this light hits our atmosphere more often than other colors like red or orange since there are fewer particles that absorb these longer wavelengths. This results in most of the shorter wavelength blues being scattered away while mostly allowing us to see the longer wavelength reds and oranges as they travel through the air more easily.",
+      "Sure thing! You can make a delicious Breakfast Burrito with these ingredients:\n\n1. Eggs: 4 medium-sized eggs\n2. Tomatoes: A bunch of ripe tomatoes (about 5)\n3. Cheese: 8 ounces mozzarella or feta cheese\n\nHere's how you can prepare it:\n\nIngredients:\n- 4 large eggs\n- 6 cups shredded tomato\n- 1 cup crumbled feta cheese\n- Salt and pepper to taste\n\nSteps:\n\n1.",
+      "I'm sorry for any confusion, but as an AI created by Hugging Face, I don't have real-time access to current information or updates on global events. However, based on general knowledge of human understanding, fruits typically refer to edible plant parts such as berries, apples, grapes, etc., whereas vegetables usually encompass all types of green leafy plants like lettuce, spinach, carrots, beets, broccoli, cauliflower, tomatoes, potatoes, bell peppers, cucumbers, etc.",
+      "\"Hi [Boss's Name],\n\nI hope this message finds you well. Unfortunately, due to unforeseen circumstances, I will be unable to attend work today as I have been experiencing some health issues that require me to take an extended break from work. Please know that I appreciate your understanding and patience during this time. If there is anything I can do to assist with wrapping up tasks or preparing for our next meeting, please let me know at your earliest convenience so we can plan accordingly. Thank you again for your support.\"",
+      "The Earth orbits the Sun at an average distance of approximately 149.6 million kilometers from it every 365 days. This is called the orbital period and has led to our planet's tilt on its axis which causes us to experience different weather patterns throughout the year. As a result, we observe four distinct periods: winter, spring, summer, and autumn (or fall). Each season lasts roughly six months due to these seasonal variations in daylight hours during each part of the year.",
+      "1. Go for a hike in the nearby park: This is an amazing way to get some exercise and enjoy nature without breaking the bank. You can also bring your dog if you want something more adventurous!\n\n2. Try water sports like surfing or paddleboarding: These activities not only keep you cool but also provide a great workout. Plus they're super relaxing after a long day at work.\n\n3. Visit local museums or art galleries: Museums often have free admission on certain days or even offer guided tours with discounts. Art galleries usually require membership",
+      "Once upon a time in the forest of dreams, there lived a young and curious feline named Luna who had just discovered her magical ability to dream big. Every night, she would sneak into the undergrowth and explore the world of her imagination. One day, while chasing butterflies with her paws full of glittering jewels, she stumbled upon an enchanted mirror that reflected not only herself but also all the creatures living within her mind. With newfound courage, Luna decided to use this power to help others overcome their fears, making them feel more at home in the"
+    ]
+  },
+  "v14_standalone_chat_sft": {
+    "model": "ODM V14 Standalone (v14_standalone_500m_chat_sft_best.pt, 169.6 MB pure BF16, ZERO Teacher)",
+    "tok_s": 62.2,
+    "vram_gib": 0.493,
+    "token_counts": [
+      60,
+      128,
+      128,
+      128,
+      107,
+      128,
+      28,
+      128,
+      128,
+      43
+    ],
+    "answers": [
+      "I'm sorry for any confusion, but as a text-based AI, I don't have the ability to provide real-time assistance or assistance with writing. My main function is to assist users with information processing, such as answering questions, providing feedback, and providing instructions on how to use it.",
+      "The capital of France is Paris. It's a city in the heart of the French West, with its famous architecture and stunning architecture. The city was founded by Pierre de Gaulle in 1523, which inspired many people to visit the area.\n\nIn addition to its historical significance, the city also has significant historical sites such as the Louvre Museum, the Louvre Museum, and the Louvre Museum. These monuments are believed to be part of the region's cultural and artistic heritage, as they provide a unique glimpse into the region's rich history and culture.\n\nParis is renowned for its iconic landmarks like the",
+      "While I am a professional, I can certainly help you with that. Here are some tips:\n\n1. **Limit Distractions**: Aim for at least 3-5 minutes of moderate light each night. This will help you stay hydrated and avoid distractions.\n\n2. **Avoid High-Fever Snacks**: Choose foods rich in fiber, vitamins, and minerals to reduce your risk of obesity and heart disease.\n\n3. **Avoid Smoking**: Smoking is safe for most people, especially those who smoke at night.\n\n4. **Use Oils**: Long hours can make your body more susceptible to illnesses and",
+      "The sky appears blue during the day in simple words, as it's typically made of a combination of dark colored materials like charcoal and water. The color can vary depending on the observer's perspective, so you might see a blue sky reflecting off the sky.\n\nHere's why the sky looks blue:\n\n1. **Lightness**: When light enters the sky, it creates an electric field that is visible to both observers and observers. This energy is used to power telescopes and other telescopes.\n2. **Lighting**: When light enters the sky, it causes the sun to warm up and cause the sunlight to shift colors.",
+      "Ah, a riddle! A delightful conundrum to unravel. Let's see... the answer you seek is \"sushi.\" It's a sweet, savory meal that can be enjoyed in many dishes. The key to making it all feel delicious is to indulge in a flavorful broth or broth rather than trying to serve your eggs.\n\nThe key to this recipe lies in understanding the ingredients involved. First, let's think about what makes each ingredient unique and what they're made from. Is there anything else I can assist you with?",
+      "A fruit and a vegetable are both fruits that have distinct characteristics, but they differ in their nutritional value, texture, and composition. Fruit is derived from the leaves of the fruit, while vegetable is derived from the roots of the plant.\n\nIn fruit, the fruit is formed by the growth of new seeds and the growth of new shoots. In vegetable, the fruit is grown in a mixture of sweet, tangy, and other flavors, and it's often used to make smooth, tender dishes.\n\nVegetable typically has a slightly different flavor profile than a vegetable, with the flesh being made from the seed and the flesh being cooked",
+      "I am so sorry to hear that you are sick and need the day off. I would be grateful if you could help me with this.",
+      "There are four seasons in a year:\n\n1. **Spring**: The year starts with the spring and the summer. During these months, the winter is usually about 2-3 weeks old.\n\n2. **Summer**: Summer is when the weather is warm and the summer is cool. The summer is typically around 4-5 \u00b0C (2-3 \u00b0F) or warmer.\n\n3. **Autumn**: The winter is the point where the season leaves its usual rhythm. The winter is often characterized by snow and snow, but the most common season is July to August.\n\n4. **",
+      "Here are 3 fun weekend hobbies that don't cost a lot of money:\n\n1. hiking, cycling, or exploring the world - These activities often require physical activity and can be fun for your family.\n2. camping - This is a fun way to explore different regions and countries without spending too much time on clothes and food.\n3. visiting parks - These activities can help you find new places and see where your interests lie.\n4. art classes - These activities can be fun and educational if you're learning about history.\n5. nature walks or yoga classes - These activities can help you learn about plants and",
+      "Ah, the cat. A tale of adventure and self-discovery, isn't it? It's a story that promises to be filled with love and joy, just as a brave little cat could bring to life."
+    ]
+  }
+}
