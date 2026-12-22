@@ -22,7 +22,12 @@ $$W_l = A_l \Big(\sum_{k=1}^{3} \alpha_{l,k} B_k\Big) B_l^\top + C_l \,\mathrm{r
 | **Inference `B = 256` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | `3,080.5 tok/s` \| **`2.216 GiB`** (`-14%` VRAM) | `11,759.4 tok/s` \| `2.574 GiB` |
 | **Inference `B = 512` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | `5,389.3 tok/s` \| **`4.082 GiB`** (`-7%` VRAM) | `15,475.4 tok/s` \| `4.392 GiB` |
 | **Inference `B = 1,024` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | **`9,210.2 tok/s`** \| **`7.821 GiB`** (`-2.5%` VRAM, 0 paging!) | `16,640.4 tok/s` \| `8.019 GiB` |
-| **Inference `B = 2,048` (1× GPU 0)** | Speed / Peak VRAM (exact same 512-slice prefill + static KV) | **`13,715.0 tok/s`** \| **`13.653 GiB`** (**PASS!**) | **OOM** (`>14.43 GiB` cap, even w/ chunked static KV!) |
+| **Inference `B = 2,048` (1× GPU 0, BF16 KV)** | Speed / Peak VRAM (exact same 512-slice prefill + static KV) | **`13,715.0 tok/s`** \| **`13.653 GiB`** (**PASS!**) | **OOM** (`>14.43 GiB` cap, even w/ chunked static KV!) |
+| **Inference `B = 2,048` (1× GPU 0, 8-bit FP8 KV\*)** | Speed / Peak VRAM (`fp8` KV cache for VRAM cap) | `10,631.7 tok/s` \| **`7.403 GiB`** (`-315 MB`) | **`16,817.5 tok/s`** \| `7.718 GiB` |
+| **Inference `B = 3,072` (1× GPU 0, 8-bit FP8 KV\*)** | Speed / Peak VRAM (`fp8` KV cache for VRAM cap) | **`12,006.6 tok/s`** \| **`10.775 GiB`** (`-243 MB`) | `16,807.0 tok/s` \| `11.018 GiB` |
+| **Inference `B = 3,584` (1× GPU 0, 8-bit FP8 KV\*)** | Speed / Peak VRAM (`fp8` KV cache for VRAM cap, max 1-GPU!) | `9,512.4 tok/s` \| **`12.460 GiB`** (`-245 MB`) | `16,782.0 tok/s` \| `12.705 GiB` |
+
+*\*Note: For `B >= 2,048` max-concurrency sweeps (`v14_vs_hfsmol_kv8_bench.json`), **both** models switched KV cache from `BF16` (`6.25 MB/user`) to **8-bit `FP8 E4M3` (`3.125 MB/user`)** to stay inside the single-GPU `13.6 GiB` WDDM-safe VRAM cap (`B = 4,096` hits the `13.6 GiB` cap on both models). Model weights remain 100% pure `BF16`.*
 
 ---
 

@@ -522,16 +522,19 @@ class V14HipGraphGenerator:
         batch_size: int = 1,
         max_seq_len: int = 512,
         decode_mode: str = "auto",
+        kv_dtype: str = "bf16",
     ):
         self.model = model.eval()
         self.cfg = model.cfg
         self.B = batch_size
         self.max_seq_len = max_seq_len
         self.device = next(model.parameters()).device
+        self.kv_dtype = kv_dtype
+        self._kv_torch_dtype = torch.float8_e4m3fn if kv_dtype == "fp8" else torch.bfloat16
         if decode_mode == "auto":
             # B <= 32: bandwidth-bound -> Vector-First HIP Graph (0.0 MB dense layers!)
             # B >= 64: compute-bound   -> 1-Layer-At-A-Time On-Demand Build (19.7 MB temp, dropped immediately, no graph pool bloat!)
-            self.decode_mode = "vector_first" if batch_size <= 32 else "layer_by_layer"
+            self.decode_mode = "vector_first" if (batch_size <= 32 and kv_dtype == "bf16") else "layer_by_layer"
         else:
             self.decode_mode = decode_mode
 
@@ -550,9 +553,9 @@ class V14HipGraphGenerator:
         self.k_norms_bf = _as_bf(model.k_norms)
         self.final_norm_bf = _as_bf(model.final_norm)
 
-        # Static KV cache [L, B, hkv, max_seq_len, hd]
+        # Static KV cache [L, B, hkv, max_seq_len, hd] (bf16 = 2 B/el, fp8 = 1 B/el)
         cfg = self.cfg
-        self.k_cache = torch.zeros(cfg.num_hidden_layers, batch_size, cfg.num_key_value_heads, max_seq_len, cfg.head_dim, dtype=torch.bfloat16, device=self.device)
+        self.k_cache = torch.zeros(cfg.num_hidden_layers, batch_size, cfg.num_key_value_heads, max_seq_len, cfg.head_dim, dtype=self._kv_torch_dtype, device=self.device)
         self.v_cache = torch.zeros_like(self.k_cache)
 
         # Static I/O buffers
@@ -630,13 +633,25 @@ class V14HipGraphGenerator:
             v = qkv[..., q_dim + kv_dim :].view(B, 1, hkv, hd).transpose(1, 2)
             q, k = apply_rope(q, k, cos, sin)
 
-            self.k_cache[l, :, :, pos_int : pos_int + 1, :].copy_(k)
-            self.v_cache[l, :, :, pos_int : pos_int + 1, :].copy_(v)
+            self.k_cache[l, :, :, pos_int : pos_int + 1, :].copy_(k.to(self._kv_torch_dtype) if self._kv_torch_dtype != torch.bfloat16 else k)
+            self.v_cache[l, :, :, pos_int : pos_int + 1, :].copy_(v.to(self._kv_torch_dtype) if self._kv_torch_dtype != torch.bfloat16 else v)
 
-            attn_out = F.scaled_dot_product_attention(
-                q, self.k_cache[l, :, :, :kv_end, :], self.v_cache[l, :, :, :kv_end, :], enable_gqa=True
-            )
-            attn_out = attn_out.transpose(1, 2).contiguous().view(B, 1, d)
+            if self._kv_torch_dtype != torch.bfloat16 and B > 1024:
+                attn_out = torch.empty(B, 1, d, dtype=torch.bfloat16, device=self.device)
+                for s0 in range(0, B, 1024):
+                    s1 = min(s0 + 1024, B)
+                    kc = self.k_cache[l, s0:s1, :, :kv_end, :].to(torch.bfloat16)
+                    vc = self.v_cache[l, s0:s1, :, :kv_end, :].to(torch.bfloat16)
+                    ao = F.scaled_dot_product_attention(q[s0:s1], kc, vc, enable_gqa=True)
+                    attn_out[s0:s1] = ao.transpose(1, 2).contiguous().view(s1 - s0, 1, d)
+            else:
+                kc = self.k_cache[l, :, :, :kv_end, :]
+                vc = self.v_cache[l, :, :, :kv_end, :]
+                if self._kv_torch_dtype != torch.bfloat16:
+                    kc = kc.to(torch.bfloat16)
+                    vc = vc.to(torch.bfloat16)
+                attn_out = F.scaled_dot_product_attention(q, kc, vc, enable_gqa=True)
+                attn_out = attn_out.transpose(1, 2).contiguous().view(B, 1, d)
             x = x + F.rms_norm(F.linear(attn_out, W_o), (d,), self.post_attn_norms_bf[l], cfg.rms_norm_eps)
 
             h = F.rms_norm(x, (d,), self.post_norms_bf[l], cfg.rms_norm_eps)
@@ -705,8 +720,8 @@ class V14HipGraphGenerator:
                 k = F.rms_norm(qkv[..., q_dim : q_dim + kv_dim].view(bc, S, hkv, hd).contiguous(), (hd,), self.k_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
                 v = qkv[..., q_dim + kv_dim :].view(bc, S, hkv, hd).transpose(1, 2)
                 q, k = apply_rope(q, k, cos, sin)
-                self.k_cache[l, s0:s1, :, :S, :].copy_(k)
-                self.v_cache[l, s0:s1, :, :S, :].copy_(v)
+                self.k_cache[l, s0:s1, :, :S, :].copy_(k.to(self._kv_torch_dtype) if self._kv_torch_dtype != torch.bfloat16 else k)
+                self.v_cache[l, s0:s1, :, :S, :].copy_(v.to(self._kv_torch_dtype) if self._kv_torch_dtype != torch.bfloat16 else v)
                 attn_out = F.scaled_dot_product_attention(q, k, v, is_causal=(S > 1), enable_gqa=True)
                 attn_out = attn_out.transpose(1, 2).contiguous().view(bc, S, d)
                 xb = xb + F.rms_norm(F.linear(attn_out, W_o), (d,), self.post_attn_norms_bf[l], cfg.rms_norm_eps)

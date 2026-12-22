@@ -1,0 +1,68 @@
+{
+  "note": "Switched KV cache to 8-bit FP8 E4M3 (2x smaller KV: 3.125 MB/user @ seq_len=160) to stay within single-GPU 13.6 GiB WDDM-safe VRAM cap while pushing max concurrency & peak tok/s.",
+  "gpu": "GPU 0 (non-display RX 9070 XT 16 GB, 13.6 GiB WDDM-safe hard cap)",
+  "kv_dtype": "float8_e4m3fn (8-bit)",
+  "prompt_len": 32,
+  "gen_tokens": 128,
+  "v14_standalone": {
+    "weights_mb": 169.63,
+    "results": [
+      {
+        "batch": 2048,
+        "tok_s": 10631.7,
+        "ms_per_step": 192.63,
+        "vram_gib": 7.403,
+        "status": "ok"
+      },
+      {
+        "batch": 3072,
+        "tok_s": 12006.6,
+        "ms_per_step": 255.86,
+        "vram_gib": 10.775,
+        "status": "ok"
+      },
+      {
+        "batch": 3584,
+        "tok_s": 9512.4,
+        "ms_per_step": 376.77,
+        "vram_gib": 12.46,
+        "status": "ok"
+      },
+      {
+        "batch": 4096,
+        "status": "WDDM_PAGING_>13.6GiB"
+      }
+    ]
+  },
+  "hf_smollm2_360m": {
+    "weights_mb": 724.0,
+    "results": [
+      {
+        "batch": 2048,
+        "tok_s": 16817.5,
+        "ms_per_step": 121.78,
+        "vram_gib": 7.718,
+        "status": "ok"
+      },
+      {
+        "batch": 3072,
+        "tok_s": 16807.0,
+        "ms_per_step": 182.78,
+        "vram_gib": 11.018,
+        "status": "ok"
+      },
+      {
+        "batch": 3584,
+        "tok_s": 16782.0,
+        "ms_per_step": 213.56,
+        "vram_gib": 12.705,
+        "status": "ok"
+      },
+      {
+        "batch": 4096,
+        "vram_before_oom_gib": 13.263,
+        "status": "OOM"
+      }
+    ]
+  }
+}
