@@ -911,11 +911,16 @@ class V14HipGraphGenerator:
             S = ids.shape[1]
         logits = self.prefill(ids)[0]
         generated: list[int] = []
+        # Include recent previous assistant tokens in repetition penalty to break multi-turn copy loops!
+        prev_asst_ids: list[int] = []
+        if turns:
+            for _, a_prev in turns[-2:]:
+                prev_asst_ids.extend(tokenizer.encode(a_prev, add_special_tokens=False)[-64:])
 
         def _sample(lg: torch.Tensor) -> int:
             l = lg.float().clone()
-            if repetition_penalty != 1.0 and generated:
-                uniq = list(set(generated))
+            if repetition_penalty != 1.0 and (generated or prev_asst_ids):
+                uniq = list(set(generated) | set(prev_asst_ids))
                 vals = l[uniq]
                 l[uniq] = torch.where(vals < 0, vals * repetition_penalty, vals / repetition_penalty)
             if temperature <= 1e-5:
