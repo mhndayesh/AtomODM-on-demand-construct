@@ -884,21 +884,31 @@ class V14HipGraphGenerator:
         temperature: float = 0.6,
         top_p: float = 0.9,
         repetition_penalty: float = 1.15,
+        history: Optional[list[tuple[str, str]]] = None,
     ) -> tuple[str, int]:
-        """Standard ChatML chat helper with immediate `<|im_end|>` / EOS stopping."""
+        """Standard ChatML multi-turn chat helper with immediate `<|im_end|>` / EOS stopping."""
         assert self.B == 1, "chat() expects batch_size=1"
         stop_ids = {int(tokenizer.eos_token_id)}
         im_end = tokenizer.convert_tokens_to_ids("<|im_end|>")
         if isinstance(im_end, int) and im_end >= 0:
             stop_ids.add(im_end)
 
-        prompt = (
-            f"<|im_start|>system\n{system_prompt}<|im_end|>\n"
-            f"<|im_start|>user\n{user_message}<|im_end|>\n"
-            f"<|im_start|>assistant\n"
-        )
-        ids = tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        turns = list(history) if history else []
+        # Build ChatML prompt and auto-trim oldest turns if it exceeds max_seq_len - max_new_tokens
+        while True:
+            parts = [f"<|im_start|>system\n{system_prompt}<|im_end|>\n"]
+            for u_prev, a_prev in turns:
+                parts.append(f"<|im_start|>user\n{u_prev}<|im_end|>\n<|im_start|>assistant\n{a_prev}<|im_end|>\n")
+            parts.append(f"<|im_start|>user\n{user_message}<|im_end|>\n<|im_start|>assistant\n")
+            prompt = "".join(parts)
+            ids = tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+            if ids.shape[1] + min(max_new_tokens, 64) < self.max_seq_len or not turns:
+                break
+            turns.pop(0)
         S = ids.shape[1]
+        if S >= self.max_seq_len - 1:
+            ids = ids[:, -(self.max_seq_len - 2) :]
+            S = ids.shape[1]
         logits = self.prefill(ids)[0]
         generated: list[int] = []
 

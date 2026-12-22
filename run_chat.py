@@ -84,9 +84,9 @@ def main():
         return
 
     tok = AutoTokenizer.from_pretrained("HuggingFaceTB/SmolLM2-360M-Instruct")
-    gen = AtomODCGenerator(model, batch_size=1, max_seq_len=512, kv_dtype=args.kv_dtype, use_fused_hip=not args.no_fused)
+    gen = AtomODCGenerator(model, batch_size=1, max_seq_len=1024, kv_dtype=args.kv_dtype, use_fused_hip=not args.no_fused)
     vram = (torch.cuda.max_memory_allocated(0) / (1024 ** 3)) if device.type == "cuda" else 0.0
-    print(f"[Atom ODC Ready] Standalone VRAM={vram:.3f} GiB | Type 'quit' to exit.\n", flush=True)
+    print(f"[Atom ODC Ready] All {model.cfg.num_hidden_layers} layers active | Standalone VRAM={vram:.3f} GiB | Multi-turn ON ('clear' to reset, 'quit' to exit)\n", flush=True)
 
     if args.prompt:
         t0 = time.perf_counter()
@@ -96,17 +96,25 @@ def main():
         print(f"\n({n} tokens in {dt:.2f}s = {n/max(dt,1e-6):.1f} tok/s)")
         return
 
+    history: list[tuple[str, str]] = []
     while True:
         try:
             user_msg = input("You: ").strip()
         except (EOFError, KeyboardInterrupt):
             break
-        if not user_msg or user_msg.lower() in ("quit", "exit"):
+        if not user_msg:
+            continue
+        if user_msg.lower() in ("quit", "exit"):
             break
+        if user_msg.lower() in ("clear", "reset"):
+            history.clear()
+            print("  [Conversation history cleared]\n", flush=True)
+            continue
         t0 = time.perf_counter()
-        ans, n = gen.chat(tok, user_msg, max_new_tokens=args.max_tokens, temperature=args.temp)
+        ans, n = gen.chat(tok, user_msg, max_new_tokens=args.max_tokens, temperature=args.temp, history=history)
         dt = time.perf_counter() - t0
-        print(f"Atom ODC: {ans}\n  [{n} tok | {n/max(dt,1e-6):.1f} tok/s]\n", flush=True)
+        history.append((user_msg, ans))
+        print(f"Atom ODC: {ans}\n  [{n} tok | {n/max(dt,1e-6):.1f} tok/s | turns={len(history)}]\n", flush=True)
 
 
 if __name__ == "__main__":
