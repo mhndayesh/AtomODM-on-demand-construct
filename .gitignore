@@ -1,5 +1,6 @@
 # Python & bytecode
 __pycache__/
+.hip_cache/
 *.py[cod]
 *$py.class
 .venv/

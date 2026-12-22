@@ -1,0 +1,126 @@
+{
+  "unpack_1layer_us": 330,
+  "unpack_32layers_ms": 10.402,
+  "eager_32layers_ms": 70.794,
+  "unpack_speedup": 6.8,
+  "prompt_len": 32,
+  "gen_tokens": 128,
+  "modes": {
+    "1layer_bf16_kv": [
+      {
+        "batch": 64,
+        "tok_s": 3641.6,
+        "ms_per_step": 17.57,
+        "vram_gib": 0.74,
+        "status": "ok"
+      },
+      {
+        "batch": 256,
+        "tok_s": 11182.4,
+        "ms_per_step": 22.89,
+        "vram_gib": 2.155,
+        "status": "ok"
+      },
+      {
+        "batch": 512,
+        "tok_s": 15948.4,
+        "ms_per_step": 32.1,
+        "vram_gib": 4.036,
+        "status": "ok"
+      },
+      {
+        "batch": 1024,
+        "tok_s": 20089.3,
+        "ms_per_step": 50.97,
+        "vram_gib": 7.238,
+        "status": "ok"
+      },
+      {
+        "batch": 2048,
+        "vram_before_oom_gib": 13.485,
+        "status": "OOM"
+      }
+    ],
+    "1layer_fp8_kv": [
+      {
+        "batch": 2048,
+        "tok_s": 15287.4,
+        "ms_per_step": 133.97,
+        "vram_gib": 7.422,
+        "status": "ok"
+      },
+      {
+        "batch": 3072,
+        "tok_s": 15693.1,
+        "ms_per_step": 195.75,
+        "vram_gib": 10.794,
+        "status": "ok"
+      },
+      {
+        "batch": 3584,
+        "tok_s": 15384.9,
+        "ms_per_step": 232.96,
+        "vram_gib": 12.48,
+        "status": "ok"
+      }
+    ],
+    "2layer_pf_bf16_kv": [
+      {
+        "batch": 64,
+        "tok_s": 3476.9,
+        "ms_per_step": 18.41,
+        "vram_gib": 0.759,
+        "status": "ok"
+      },
+      {
+        "batch": 256,
+        "tok_s": 10594.2,
+        "ms_per_step": 24.16,
+        "vram_gib": 2.177,
+        "status": "ok"
+      },
+      {
+        "batch": 512,
+        "tok_s": 14080.1,
+        "ms_per_step": 36.36,
+        "vram_gib": 4.056,
+        "status": "ok"
+      },
+      {
+        "batch": 1024,
+        "tok_s": 19360.5,
+        "ms_per_step": 52.89,
+        "vram_gib": 7.256,
+        "status": "ok"
+      },
+      {
+        "batch": 2048,
+        "vram_before_oom_gib": 13.425,
+        "status": "OOM"
+      }
+    ],
+    "2layer_pf_fp8_kv": [
+      {
+        "batch": 2048,
+        "tok_s": 14776.0,
+        "ms_per_step": 138.6,
+        "vram_gib": 7.441,
+        "status": "ok"
+      },
+      {
+        "batch": 3072,
+        "tok_s": 15438.2,
+        "ms_per_step": 198.99,
+        "vram_gib": 10.812,
+        "status": "ok"
+      },
+      {
+        "batch": 3584,
+        "tok_s": 15213.2,
+        "ms_per_step": 235.58,
+        "vram_gib": 12.497,
+        "status": "ok"
+      }
+    ]
+  }
+}
