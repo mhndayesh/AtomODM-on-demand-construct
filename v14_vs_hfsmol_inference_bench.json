@@ -105,5 +105,32 @@
         "status": "ok"
       }
     ]
+  },
+  "single_gpu0_b2048_apples_to_apples_14_5gib_cap": {
+    "gpu": "GPU 0 (non-display RX 9070 XT 16 GB, 14.5 GiB hard cap)",
+    "batch": 2048,
+    "prompt_len": 32,
+    "gen_tokens": 128,
+    "kv_cache_gib": 12.8,
+    "v14_standalone": {
+      "weights_gib": 0.17,
+      "mode": "layer_by_layer + 512-slice chunked prefill + static KV",
+      "tok_s": 13715.0,
+      "ms_per_step": 149.33,
+      "vram_gib": 13.653,
+      "status": "ok"
+    },
+    "hf_smollm2_360m_generate": {
+      "weights_gib": 0.72,
+      "mode": "HF model.generate()",
+      "allocated_before_oom_gib": 14.25,
+      "status": "OOM"
+    },
+    "hf_smollm2_360m_chunked_static_kv": {
+      "weights_gib": 0.72,
+      "mode": "Exact same 512-slice chunked prefill + static KV loop",
+      "allocated_before_oom_gib": 14.25,
+      "status": "OOM"
+    }
   }
 }

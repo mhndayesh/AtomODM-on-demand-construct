@@ -22,7 +22,7 @@ $$W_l = A_l \Big(\sum_{k=1}^{3} \alpha_{l,k} B_k\Big) B_l^\top + C_l \,\mathrm{r
 | **Inference `B = 256` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | `3,080.5 tok/s` \| **`2.216 GiB`** (`-14%` VRAM) | `11,759.4 tok/s` \| `2.574 GiB` |
 | **Inference `B = 512` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | `5,389.3 tok/s` \| **`4.082 GiB`** (`-7%` VRAM) | `15,475.4 tok/s` \| `4.392 GiB` |
 | **Inference `B = 1,024` Concurrent** | Speed / Peak VRAM (`layer_by_layer`, `19.7 MB` temp) | **`9,210.2 tok/s`** \| **`7.821 GiB`** (`-2.5%` VRAM, 0 paging!) | `16,640.4 tok/s` \| `8.019 GiB` |
-| **Inference `B = 2,048` (1× GPU 0)** | Speed / Peak VRAM (`layer_by_layer` + 512-slice prefill) | **`13,715.0 tok/s`** \| **`13.653 GiB`** (**PASS!**) | **OOM** (`>14.43 GiB` cap) |
+| **Inference `B = 2,048` (1× GPU 0)** | Speed / Peak VRAM (exact same 512-slice prefill + static KV) | **`13,715.0 tok/s`** \| **`13.653 GiB`** (**PASS!**) | **OOM** (`>14.43 GiB` cap, even w/ chunked static KV!) |
 
 ---
 
