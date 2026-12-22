@@ -215,20 +215,50 @@ class V14FuncGenBank(nn.Module):
         self._inf_ready = True
 
     def build_layer_fused_hip(self, l: int, out: Optional[torch.Tensor] = None) -> torch.Tensor:
-        """Single-kernel native RDNA4 HIP C++ unpack (6.8x faster than eager PyTorch, zero temp copies!)."""
-        from atom_odc_fused_hip import get_fused_unpacker
-        unpacker = get_fused_unpacker(self.bases.device)
+        """
+        Single-kernel fused GPU unpack (auto-dispatches to best backend for your GPU):
+          1. AMD ROCm (Windows/Linux): Native `hiprtc` HIP C++ kernel (`atom_odc_fused_hip.py`, 330 us/layer)
+          2. NVIDIA CUDA / Linux ROCm: Native Triton fused kernel (`atom_odc_fused_triton.py`)
+          3. Fallback: Pure-PyTorch `build_layer_bf16(l)`
+        """
         a0, a1, a2 = self._alpha_cpu[l]
         b0, b1, b2 = self._beta_cpu[l]
         U_l = self._U_bf[l] if self.U is not None else None
         V_l = self._V_bf[l] if self.V is not None else None
         r_svd = self.svd_rank if self.U is not None else 0
         bases_bf = self.bases if self.bases.dtype == torch.bfloat16 else self._bases_flat_bf
-        return unpacker.launch(
-            bases_bf, self._A_bf[l], self._B_bf[l], self._C_bf[l], self._D_bf[l],
-            U_l, V_l, a0, a1, a2, b0, b1, b2,
-            self.out_dim, self.in_dim, self.shift_r, self.shift_c, r_svd, out=out,
-        )
+
+        # 1. AMD ROCm native hiprtc fused C++ kernel
+        if getattr(torch.version, "hip", None) is not None:
+            try:
+                from atom_odc_fused_hip import get_fused_unpacker
+                unpacker = get_fused_unpacker(self.bases.device)
+                return unpacker.launch(
+                    bases_bf, self._A_bf[l], self._B_bf[l], self._C_bf[l], self._D_bf[l],
+                    U_l, V_l, a0, a1, a2, b0, b1, b2,
+                    self.out_dim, self.in_dim, self.shift_r, self.shift_c, r_svd, out=out,
+                )
+            except Exception:
+                pass
+
+        # 2. Standard NVIDIA CUDA (or Linux ROCm) Triton fused kernel
+        try:
+            from atom_odc_fused_triton import HAS_TRITON, launch_triton_unpack
+            if HAS_TRITON and bases_bf.is_cuda:
+                return launch_triton_unpack(
+                    bases_bf, self._A_bf[l], self._B_bf[l], self._C_bf[l], self._D_bf[l],
+                    U_l, V_l, a0, a1, a2, b0, b1, b2,
+                    self.out_dim, self.in_dim, self.shift_r, self.shift_c, r_svd, out=out,
+                )
+        except Exception:
+            pass
+
+        # 3. Universal pure-PyTorch fallback
+        w = self.build_layer_bf16(l)
+        if out is not None:
+            out.copy_(w)
+            return out
+        return w
 
     def linear_vector_first(self, x: torch.Tensor, l: int) -> torch.Tensor:
         """

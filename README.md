@@ -73,28 +73,44 @@ $$W_l = A_l \Big(\sum_{k=1}^{3} \alpha_{l,k} B_k\Big) B_l^\top + C_l \,\mathrm{r
 
 ---
 
-## Quick Start (Windows ROCm / RDNA4 `gfx1201`)
+## Quick Start (NVIDIA CUDA & AMD ROCm)
 
+> **Running Note — Fused Kernel Works Best:** Always keep the fused unpack kernel enabled (`use_fused_hip=True`, default) for maximum throughput — it cuts layer unpacking by **`6.8×`** (`2,208 µs → 330 µs/layer`) and automatically selects **`atom_odc_fused_triton.py`** on **NVIDIA CUDA / Linux** or **`atom_odc_fused_hip.py`** on **AMD ROCm**, falling back cleanly to pure PyTorch if neither is available.
+
+### 1. Run Chat / Benchmark Anywhere (NVIDIA CUDA or AMD ROCm — Auto-Downloads Weights)
+```bash
+pip install -r requirements.txt
+# Interactive chat (auto-downloads 169.6 MB pure-BF16 checkpoint from Hugging Face)
+python run_chat.py
+
+# Quick B=1 & B=64 speed + VRAM benchmark on your GPU
+python run_chat.py --bench
+```
+
+### 2. Standard NVIDIA CUDA Training Pipeline (RTX 30/40/50, L4, A100, H100, Colab)
+```bash
+# Optional: install triton for the fused NVIDIA unpack kernel (included with PyTorch on Linux)
+# Single-GPU smoke test or full pretraining / fine-tuning on any uint16 token .bin memmap:
+python training/train_nvidia.py --smoke
+python training/train_nvidia.py --data_bin /path/to/tokens.bin --steps 15260 --mb 4 --ga 4 --seq_len 1024 --lr 1e-3
+
+# Multi-GPU NVIDIA NCCL DDP (e.g. 4 GPUs):
+torchrun --nproc_per_node=4 training/train_nvidia.py --data_bin /path/to/tokens.bin --steps 15260 --mb 4 --ga 2
+```
+
+### 3. Original AMD ROCm (`gfx1201` Dual RX 9070 XT) Training Pipeline
 ```powershell
 $env:TORCH_BLAS_PREFER_HIPBLASLT = "1"
 $env:PYTORCH_HIP_ALLOC_CONF = "garbage_collection_threshold:0.9,max_split_size_mb:256"
 
-# 1. Pack 13 local domains into 2.41B-token zero-RAM uint16 NVMe memmap
+# Pack 13 local domains into 2.41B-token zero-RAM uint16 NVMe memmap
 python training/pack_dataset.py
 
-# 2. Run 7-point pre-flight math, gradient, reload & HIP-Graph parity audit
-$env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/audit_v14_standalone.py
-
-# 3. Full Dual-GPU Exact-DDP Pretraining (24.5k tok/s, 8.89 GiB VRAM/GPU)
+# Full Dual-GPU Exact-DDP Pretraining (24.5k tok/s, 8.89 GiB VRAM/GPU)
 python training/pretrain.py --name v14_full_standalone_500m --gpus 2 --steps 15260 --eval_every 500 --mb 4 --ga 4 --seq_len 1024 --lr 1e-3 --base_lr_mult 0.5
 
-# 4. Masked ChatML SFT (24k clean chats, 26.0k tok/s)
+# Masked ChatML SFT (24k clean chats, 26.0k tok/s)
 python training/sft_chat.py --steps 750 --eval_every 150 --mb 8 --ga 4 --lr 1.5e-4
-
-# 5. Chat Duel & Max-Concurrency Benchmarks
-python benchmarks/eval_v14_vs_smollm2_10chat.py
-python benchmarks/bench_v14_vs_hfsmol_inference.py
-$env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/bench_v14_vs_hfsmol_kv8.py
 ```
 
 ---
@@ -103,8 +119,8 @@ $env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/bench_v14_vs_hfsmol_kv8.py
 
 | Folder / Root | Contents |
 | :--- | :--- |
-| **Root (Core `Atom ODC` — Fused & Non-Fused)** | [`atom_odc.py`](atom_odc.py) *(core model + inference engine, supports both fused & non-fused)*, [`atom_odc_fused_hip.py`](atom_odc_fused_hip.py) *(native RDNA4 `hiprtc` fused unpack kernel)* |
-| **[`training/`](training/)** | [`pretrain.py`](training/pretrain.py), [`sft_chat.py`](training/sft_chat.py), [`pack_dataset.py`](training/pack_dataset.py), [`atom_odc_train_v2.py`](training/atom_odc_train_v2.py), [`atom_odc_train_v3.py`](training/atom_odc_train_v3.py), [`pretrain_common.py`](training/pretrain_common.py) |
+| **Root (Core `Atom ODC` — AMD, NVIDIA & Non-Fused)** | [`atom_odc.py`](atom_odc.py) *(core model + auto-dispatch engine)*, [`atom_odc_fused_hip.py`](atom_odc_fused_hip.py) *(AMD RDNA4 `hiprtc` fused kernel)*, [`atom_odc_fused_triton.py`](atom_odc_fused_triton.py) *(NVIDIA CUDA / Linux Triton fused kernel)*, [`run_chat.py`](run_chat.py) *(1-command chat & bench runner)*, [`requirements.txt`](requirements.txt) |
+| **[`training/`](training/)** | [`train_nvidia.py`](training/train_nvidia.py) *(standard NVIDIA CUDA single/multi-GPU DDP)*, [`pretrain.py`](training/pretrain.py) *(AMD ROCm Dual-GPU)*, [`sft_chat.py`](training/sft_chat.py), [`pack_dataset.py`](training/pack_dataset.py), [`atom_odc_train_v2.py`](training/atom_odc_train_v2.py), [`atom_odc_train_v3.py`](training/atom_odc_train_v3.py), [`pretrain_common.py`](training/pretrain_common.py) |
 | **[`benchmarks/`](benchmarks/)** | [`audit_v14_standalone.py`](benchmarks/audit_v14_standalone.py), [`eval_v14_standalone.py`](benchmarks/eval_v14_standalone.py), [`eval_v14_vs_smollm2_10chat.py`](benchmarks/eval_v14_vs_smollm2_10chat.py), [`bench_v14_vs_hfsmol_inference.py`](benchmarks/bench_v14_vs_hfsmol_inference.py), [`bench_v14_vs_hfsmol_kv8.py`](benchmarks/bench_v14_vs_hfsmol_kv8.py) |
 | **[`audits/`](audits/)** | All verified audit, chat duel & concurrency benchmark JSONs |
 | **[`assets/`](assets/)** | [`arch_on_demand_construction.png`](assets/arch_on_demand_construction.png), [`arch_two_regime_engine.png`](assets/arch_two_regime_engine.png) |

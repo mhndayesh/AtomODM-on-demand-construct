@@ -1,0 +1,6 @@
+torch>=2.2.0
+transformers>=4.45.0
+huggingface_hub>=0.25.0
+numpy>=1.26.0
+# Optional (recommended on NVIDIA CUDA / Linux ROCm for fused unpack kernel):
+# triton>=2.3.0
