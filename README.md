@@ -14,9 +14,7 @@ During inference, `Atom ODC` never stores dense layers on disk or permanently in
 
 ### 26-Second Animated Explainer (Normal Dense AI vs. Atom: On-Demand Construction)
 
-[![Watch 26-Second Animated Explainer (1080p + Audio)](assets/atom_explainer_preview.gif)](assets/atom_on_demand_explainer.mp4)
-
-*Click the preview above to play/download the full **[1080p MP4 with voiceover](assets/atom_on_demand_explainer.mp4)**.*
+https://github.com/user-attachments/assets/84c5f9cf-8ba1-4fd6-a46a-b0a3347ef74f
 
 ---
 
@@ -103,6 +101,6 @@ $env:HIP_VISIBLE_DEVICES = "0"; python benchmarks/bench_v14_vs_hfsmol_kv8.py
 | **[`training/`](training/)** | [`pretrain.py`](training/pretrain.py), [`sft_chat.py`](training/sft_chat.py), [`pack_dataset.py`](training/pack_dataset.py), [`atom_odc_train_v2.py`](training/atom_odc_train_v2.py), [`atom_odc_train_v3.py`](training/atom_odc_train_v3.py), [`pretrain_common.py`](training/pretrain_common.py) |
 | **[`benchmarks/`](benchmarks/)** | [`audit_v14_standalone.py`](benchmarks/audit_v14_standalone.py), [`eval_v14_standalone.py`](benchmarks/eval_v14_standalone.py), [`eval_v14_vs_smollm2_10chat.py`](benchmarks/eval_v14_vs_smollm2_10chat.py), [`bench_v14_vs_hfsmol_inference.py`](benchmarks/bench_v14_vs_hfsmol_inference.py), [`bench_v14_vs_hfsmol_kv8.py`](benchmarks/bench_v14_vs_hfsmol_kv8.py) |
 | **[`audits/`](audits/)** | All verified audit, chat duel & concurrency benchmark JSONs |
-| **[`assets/`](assets/)** | [`atom_on_demand_explainer.mp4`](assets/atom_on_demand_explainer.mp4), [`atom_explainer_preview.gif`](assets/atom_explainer_preview.gif), [`arch_on_demand_construction.png`](assets/arch_on_demand_construction.png), [`arch_two_regime_engine.png`](assets/arch_two_regime_engine.png) |
+| **[`assets/`](assets/)** | [`arch_on_demand_construction.png`](assets/arch_on_demand_construction.png), [`arch_two_regime_engine.png`](assets/arch_two_regime_engine.png) |
 | **[`docs/`](docs/)** | [`TRAINING_RECIPE.md`](docs/TRAINING_RECIPE.md), [`CHAIN_OF_THOUGHTS.md`](docs/CHAIN_OF_THOUGHTS.md), [`ISSUES_AND_FIXES.md`](docs/ISSUES_AND_FIXES.md) |
 | **[`archive/`](archive/)** | Full historical research archive (`V1–V13` scripts, `colab_nvidia/`, `CHAIN_OF_THOUGHTS_V1_TO_V13.md`, `TRAINING_RECIPE_V1_TO_V13.md`, `ISSUES_AND_FIXES_V1_TO_V12.md`, `REPORT.md`, `PAPER_DRAFT.md`) |
