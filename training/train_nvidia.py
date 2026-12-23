@@ -100,6 +100,9 @@ def main():
     ap.add_argument("--keep_best", type=int, default=3, help="Keep only top-K lowest-PPL checkpoints on disk")
     ap.add_argument("--seed", type=int, default=1414)
     ap.add_argument("--log_every", type=int, default=100)
+    ap.add_argument("--no_fused_fwd", action="store_true", help="Disable fused Triton/HIP forward unpack")
+    ap.add_argument("--no_fused_bwd", action="store_true", help="Disable fused Triton/HIP backward (use eager autograd)")
+    ap.add_argument("--profile_phases", action="store_true", help="Measure exact per-phase ms breakdown on rank 0")
     args = ap.parse_args()
 
     rank, world, local_rank = setup_dist()
@@ -172,7 +175,8 @@ def main():
         print(
             f"[{args.name} NVIDIA-PURE-BF16] world={world} | GPU={torch.cuda.get_device_name(device)} | "
             f"mb={args.mb} ga={args.ga} L={args.seq_len} global_tok/step={world * args.mb * args.ga * args.seq_len:,} | "
-            f"Total={fp['total_standalone_mb']} MB | CE_chunk={args.ce_chunk} | KeepBest={args.keep_best} | opt_loaded={opt_loaded}",
+            f"Total={fp['total_standalone_mb']} MB | FusedFwd={not args.no_fused_fwd} | FusedBwd={not args.no_fused_bwd} | "
+            f"CE_chunk={args.ce_chunk} | KeepBest={args.keep_best} | opt_loaded={opt_loaded}",
             flush=True,
         )
 
@@ -199,36 +203,58 @@ def main():
     t_interval = t0
     interval_steps = 0
     local_step = 0
+    phase_ms = {"build": 0.0, "fwd": 0.0, "ce": 0.0, "bwd_mb": 0.0, "bwd_fg": 0.0, "opt": 0.0, "n": 0}
     model.train()
 
     try:
         for st in range(args.start_step + 1, args.steps + 1):
             local_step += 1
             interval_steps += 1
+            do_prof = bool(args.profile_phases and rank == 0 and local_step > 5)
             opt.zero_grad(set_to_none=True)
             w_grad_bf_acc.zero_()
 
-            w_cache, norms_bf, embed_bf, bases_bf_leaves = model.build_cached_step_weights_v3()
+            if do_prof:
+                torch.cuda.synchronize(); tp0 = time.perf_counter()
+            w_cache, norms_bf, embed_bf, bases_bf_leaves = model.build_cached_step_weights_v3(use_fused=not args.no_fused_fwd)
+            if do_prof:
+                torch.cuda.synchronize(); phase_ms["build"] += (time.perf_counter() - tp0) * 1000.0
+
             ce_gpu = torch.zeros((), dtype=torch.float32, device=device)
             z_gpu = torch.zeros((), dtype=torch.float32, device=device)
 
             for _g in range(args.ga):
                 ids = prefetcher.next_batch().to(device=device, non_blocking=True)
                 inp, tgt = ids[:, :-1], ids[:, 1:]
+                if do_prof:
+                    torch.cuda.synchronize(); tp1 = time.perf_counter()
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
                     h = model.forward_hidden_cached_v3(inp, w_cache, norms_bf, embed_bf)
+                if do_prof:
+                    torch.cuda.synchronize(); tp2 = time.perf_counter()
+                    phase_ms["fwd"] += (tp2 - tp1) * 1000.0
                 ce_c, z_c, h_grad = model.chunked_ce_loss_and_grad_v2(
                     h, tgt, embed_bf.detach(), w_grad_bf_acc, inv_ga=inv_ga, chunk_tokens=args.ce_chunk, z_loss_weight=1e-4
                 )
+                if do_prof:
+                    torch.cuda.synchronize(); tp3 = time.perf_counter()
+                    phase_ms["ce"] += (tp3 - tp2) * 1000.0
                 ((h * h_grad).sum() * inv_ga).backward()
+                if do_prof:
+                    torch.cuda.synchronize(); tp4 = time.perf_counter()
+                    phase_ms["bwd_mb"] += (tp4 - tp3) * 1000.0
                 ce_gpu.add_(ce_c * inv_ga)
                 z_gpu.add_(z_c * inv_ga)
                 del ids, inp, tgt, h, h_grad
 
+            if do_prof:
+                torch.cuda.synchronize(); tp5 = time.perf_counter()
             model.backward_cached_step_weights_v3(
-                w_cache, norms_bf, embed_bf, bases_bf_leaves, w_grad_bf_acc, use_analytical=False
+                w_cache, norms_bf, embed_bf, bases_bf_leaves, w_grad_bf_acc, use_analytical=not args.no_fused_bwd
             )
             del w_cache, norms_bf, embed_bf, bases_bf_leaves
+            if do_prof:
+                torch.cuda.synchronize(); phase_ms["bwd_fg"] += (time.perf_counter() - tp5) * 1000.0
 
             if world > 1:
                 for p in params:
@@ -238,9 +264,15 @@ def main():
             ce_step = float(ce_gpu.item())
             z_step = float(z_gpu.item())
             ce_ema = ce_step if ce_ema is None else (0.95 * ce_ema + 0.05 * ce_step)
+            if do_prof:
+                torch.cuda.synchronize(); tp6 = time.perf_counter()
             gnorm = float(torch.nn.utils.clip_grad_norm_(params, 1.0).item())
             opt.step()
             sched.step()
+            if do_prof:
+                torch.cuda.synchronize()
+                phase_ms["opt"] += (time.perf_counter() - tp6) * 1000.0
+                phase_ms["n"] += 1
 
             if rank == 0 and (local_step == 20 or st % args.log_every == 0):
                 dt_now = time.perf_counter() - t0
@@ -301,6 +333,15 @@ def main():
                 torch.cuda.empty_cache()
                 t_interval = time.perf_counter()
                 interval_steps = 0
+
+        if rank == 0 and phase_ms["n"] > 0:
+            pm = {k: round(phase_ms[k] / max(1, phase_ms["n"]), 2) for k in ("build", "fwd", "ce", "bwd_mb", "bwd_fg", "opt")}
+            print(
+                f"  [PHASE PROFILE avg/{phase_ms['n']}st | total={round(sum(pm.values()), 1)}ms] "
+                f"build={pm['build']}ms | fwd={pm['fwd']}ms | ce={pm['ce']}ms | bwd_mb={pm['bwd_mb']}ms | "
+                f"bwd_fg={pm['bwd_fg']}ms | opt={pm['opt']}ms",
+                flush=True,
+            )
     finally:
         prefetcher.close()
         if world > 1:

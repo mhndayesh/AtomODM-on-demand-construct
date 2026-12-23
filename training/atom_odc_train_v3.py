@@ -256,26 +256,30 @@ class V14StandaloneLMv3(V14StandaloneLMv2):
         """
         b_qkv, b_o, b_gu, b_dn = bases_bf_leaves
 
-        use_hip_bwd = (
-            use_analytical
-            and self.cfg.block_size == 8
-            and self.cfg.num_bases == 3
-            and b_qkv.is_cuda
-            and getattr(torch.version, "hip", None) is not None
-        )
-        if use_hip_bwd:
-            try:
-                from atom_odc_fused_hip import get_fused_unpacker
-                unpacker = get_fused_unpacker(b_qkv.device)
-            except Exception:
-                use_hip_bwd = False
+        bwd_fn = None
+        if use_analytical and self.cfg.block_size == 8 and self.cfg.num_bases == 3 and b_qkv.is_cuda:
+            if getattr(torch.version, "hip", None) is not None:
+                try:
+                    from atom_odc_fused_hip import get_fused_unpacker
+                    bwd_fn = get_fused_unpacker(b_qkv.device).launch_backward_bank
+                except Exception:
+                    bwd_fn = None
+            if bwd_fn is None:
+                try:
+                    from atom_odc_fused_triton import HAS_TRITON, launch_triton_backward_bank
+                    if HAS_TRITON:
+                        bwd_fn = launch_triton_backward_bank
+                except Exception:
+                    bwd_fn = None
 
-        if use_hip_bwd:
+        if bwd_fn is not None:
+            class _BwdWrap:
+                launch_backward_bank = staticmethod(bwd_fn)
             L = self.cfg.num_hidden_layers
-            fused_hip_bank_backward(unpacker, self.qkv_bank, [w_cache[l][0].grad for l in range(L)], b_qkv.detach())
-            fused_hip_bank_backward(unpacker, self.o_bank, [w_cache[l][1].grad for l in range(L)], b_o.detach())
-            fused_hip_bank_backward(unpacker, self.gu_bank, [w_cache[l][2].grad for l in range(L)], b_gu.detach())
-            fused_hip_bank_backward(unpacker, self.dn_bank, [w_cache[l][3].grad for l in range(L)], b_dn.detach())
+            fused_hip_bank_backward(_BwdWrap, self.qkv_bank, [w_cache[l][0].grad for l in range(L)], b_qkv.detach())
+            fused_hip_bank_backward(_BwdWrap, self.o_bank, [w_cache[l][1].grad for l in range(L)], b_o.detach())
+            fused_hip_bank_backward(_BwdWrap, self.gu_bank, [w_cache[l][2].grad for l in range(L)], b_gu.detach())
+            fused_hip_bank_backward(_BwdWrap, self.dn_bank, [w_cache[l][3].grad for l in range(L)], b_dn.detach())
             for l in range(L):
                 w_qkv_c, w_o_c, w_gu_c, w_dn_c = w_cache[l]
                 w_qkv_c.grad = w_o_c.grad = w_gu_c.grad = w_dn_c.grad = None

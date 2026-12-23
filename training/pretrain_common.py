@@ -36,7 +36,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-REPO = Path(r"C:\Users\mhnda\.gemini\antigravity\scratch\rlan_benchmark")
+REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "training"))
 from atom_odc import V14Config, V14HipGraphGenerator, V14StandaloneLM
