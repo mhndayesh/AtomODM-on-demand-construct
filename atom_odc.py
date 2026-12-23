@@ -591,13 +591,13 @@ class V14HipGraphGenerator:
         self.device = next(model.parameters()).device
         self.kv_dtype = kv_dtype
         self.prefetch_next_layer = prefetch_next_layer
-        self.use_fused_hip = use_fused_hip and (model.cfg.block_size == 8 and model.cfg.num_bases == 3)
-        self._unpack_stream = torch.cuda.Stream(device=self.device) if prefetch_next_layer else None
+        self.use_fused_hip = use_fused_hip and (self.device.type == "cuda") and (model.cfg.block_size == 8 and model.cfg.num_bases == 3)
+        self._unpack_stream = torch.cuda.Stream(device=self.device) if (prefetch_next_layer and self.device.type == "cuda") else None
         self._kv_torch_dtype = torch.float8_e4m3fn if kv_dtype == "fp8" else torch.bfloat16
         if decode_mode == "auto":
-            # B <= 32: bandwidth-bound -> Vector-First HIP Graph (0.0 MB dense layers!)
-            # B >= 64: compute-bound   -> 1-Layer-At-A-Time On-Demand Build (19.7 MB temp, dropped immediately, no graph pool bloat!)
-            self.decode_mode = "vector_first" if (batch_size <= 32 and kv_dtype == "bf16") else "layer_by_layer"
+            # B <= 32 on CUDA/ROCm: bandwidth-bound -> Vector-First HIP/CUDA Graph (0.0 MB dense layers!)
+            # B >= 64 or CPU: 1-Layer-At-A-Time On-Demand Build (no graph pool bloat / works on CPU!)
+            self.decode_mode = "vector_first" if (self.device.type == "cuda" and batch_size <= 32 and kv_dtype == "bf16") else "layer_by_layer"
         else:
             self.decode_mode = decode_mode
 
@@ -700,8 +700,8 @@ class V14HipGraphGenerator:
         sin = self.model.rope_sin[:, :, pos_int : pos_int + 1, :]
         kv_end = pos_int + 1
 
-        compute_stream = torch.cuda.current_stream(self.device)
-        unpack_stream = self._unpack_stream if self.prefetch_next_layer else None
+        compute_stream = torch.cuda.current_stream(self.device) if self.device.type == "cuda" else None
+        unpack_stream = self._unpack_stream if (self.prefetch_next_layer and compute_stream is not None) else None
         build_fn = self.model._build_4_fused if self.use_fused_hip else (lambda l, bufs=None: self.model._build_4(l))
         prefetched = None
         prefetch_ev = None
@@ -947,9 +947,7 @@ class V14HipGraphGenerator:
             if pos >= self.max_seq_len:
                 break
             self.g_tok.fill_(nxt)
-            self.g_pos.fill_(pos)
-            self.g_attn_mask[:, :, :, pos] = 0.0
-            self.graph.replay()
+            self._step_decode(pos)
             nxt = _sample(self.g_logits[0])
 
         text = tokenizer.decode(generated, skip_special_tokens=True).strip()

@@ -53,13 +53,15 @@ def main():
     ap.add_argument("--temp", type=float, default=0.6)
     ap.add_argument("--kv_dtype", choices=["bf16", "fp8"], default="bf16")
     ap.add_argument("--no_fused", action="store_true", help="Disable fused HIP/Triton unpack kernel (pure PyTorch fallback)")
+    ap.add_argument("--cpu", action="store_true", help="Force CPU execution (safe while GPUs are busy training)")
     ap.add_argument("--bench", action="store_true", help="Run a quick B=1 & B=64 speed/VRAM sanity benchmark")
     args = ap.parse_args()
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = torch.device("cpu" if args.cpu else ("cuda" if torch.cuda.is_available() else "cpu"))
+    use_fused = (not args.no_fused) and (device.type == "cuda")
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
-    backend = "AMD ROCm" if getattr(torch.version, "hip", None) else ("NVIDIA CUDA" if device.type == "cuda" else "CPU")
-    print(f"[Atom ODC] Device: {gpu_name} ({backend}) | fused={not args.no_fused} | kv={args.kv_dtype}", flush=True)
+    backend = "AMD ROCm" if (device.type == "cuda" and getattr(torch.version, "hip", None)) else ("NVIDIA CUDA" if device.type == "cuda" else "CPU")
+    print(f"[Atom ODC] Device: {gpu_name} ({backend}) | fused={use_fused} | kv={args.kv_dtype}", flush=True)
 
     ckpt_path = resolve_checkpoint(args.ckpt, args.repo, args.file)
     model = AtomODC.load_standalone_bf16(ckpt_path, device, inference_bf16=True)
@@ -84,7 +86,7 @@ def main():
         return
 
     tok = AutoTokenizer.from_pretrained("HuggingFaceTB/SmolLM2-360M-Instruct")
-    gen = AtomODCGenerator(model, batch_size=1, max_seq_len=1024, kv_dtype=args.kv_dtype, use_fused_hip=not args.no_fused)
+    gen = AtomODCGenerator(model, batch_size=1, max_seq_len=1024, kv_dtype=args.kv_dtype, use_fused_hip=use_fused)
     vram = (torch.cuda.max_memory_allocated(0) / (1024 ** 3)) if device.type == "cuda" else 0.0
     print(f"[Atom ODC Ready] All {model.cfg.num_hidden_layers} layers active | Standalone VRAM={vram:.3f} GiB | Multi-turn ON ('clear' to reset, 'quit' to exit)\n", flush=True)
 
