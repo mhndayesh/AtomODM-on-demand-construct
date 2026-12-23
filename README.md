@@ -89,7 +89,7 @@ Compares **Atom ODC** (`169.62 MiB`) against **Same-Engine Pre-Materialized Dens
 
 ### Training Pipelines (NVIDIA CUDA & AMD ROCm)
 
-> **Running Note — Fused Kernel Works Best:** Keep `use_fused_hip=True` (default). It auto-selects **`atom_odc_fused_triton.py`** on **NVIDIA CUDA / Linux** or **`atom_odc_fused_hip.py`** on **AMD ROCm**, falling back cleanly to pure PyTorch if neither is available. Zero-atomic 3-kernel backward reaches **`28,856 tok/s`** on Dual RX 9070 XT and **`88,815 tok/s`** on NVIDIA RTX PRO 6000 Blackwell (`5.825` 5-domain Val PPL at `2.52B` tokens, en route to `3.00B`).
+> **Running Note — Fused Kernel Works Best:** Keep `use_fused_hip=True` (default). It auto-selects **`atom_odc_fused_triton.py`** on **NVIDIA CUDA / Linux** or **`atom_odc_fused_hip.py`** on **AMD ROCm**, falling back cleanly to pure PyTorch if neither is available. Zero-atomic 3-kernel backward reaches **`28,856 tok/s`** on Dual RX 9070 XT and **`88,358 tok/s`** avg on NVIDIA RTX PRO 6000 Blackwell — completing **`3.00B` tokens** at **`5.623` 5-domain Val PPL** (`OpenCode = 1.928`, `OpenMath = 2.385`) and **`3.244` Chat-Val PPL** after clean ChatML SFT.
 
 #### NVIDIA CUDA (RTX 30/40/50, L4, A100, H100, Blackwell, Colab)
 ```bash

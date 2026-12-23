@@ -50,7 +50,7 @@ def main():
     ap = argparse.ArgumentParser(description="Run Atom ODC (NVIDIA CUDA & AMD ROCm)")
     ap.add_argument("--ckpt", type=str, default="", help="Local .pt checkpoint path (downloads from HF if omitted)")
     ap.add_argument("--repo", type=str, default="mhndayesh/AtomODC-on-demand-construct")
-    ap.add_argument("--file", type=str, default="atom_odc_500m_chat_sft_bf16.pt")
+    ap.add_argument("--file", type=str, default="atom_odc_3b_chat_sft_bf16.pt")
     ap.add_argument("--prompt", type=str, default="", help="Single prompt (omit for interactive chat)")
     ap.add_argument("--max_tokens", type=int, default=160)
     ap.add_argument("--temp", type=float, default=0.6)
