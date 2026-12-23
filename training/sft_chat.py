@@ -84,6 +84,13 @@ BAD_PHRASES = (
     "meta ai",
     "smollm",
     "hugging face",
+    "<tool_call>",
+    "</tool_call>",
+    "tool_call",
+    "tool_response",
+    "\"arguments\":",
+    "\"name\":",
+    "<function",
 )
 
 
@@ -214,10 +221,12 @@ def build_chill_atom_identity_chats() -> list[list[dict[str, str]]]:
             new_dlg = []
             for m in dlg:
                 txt = m["content"]
-                if m["role"] == "user" and rep % 3 == 1:
+                if m["role"] == "user" and rep % 4 == 1:
                     txt = txt.capitalize()
-                elif m["role"] == "user" and rep % 3 == 2:
+                elif m["role"] == "user" and rep % 4 == 2:
                     txt = txt.rstrip("?!")
+                elif m["role"] == "user" and rep % 4 == 3:
+                    txt = txt.upper()
                 new_dlg.append({"role": m["role"], "content": txt})
             out.append(new_dlg)
     rng.shuffle(out)

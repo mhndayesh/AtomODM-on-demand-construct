@@ -4,6 +4,7 @@ Every change lands here as it is made — what, and why. Newest first.
 
 ---
 
+- **2026-12-23 (`T-003`):** Added `<tool_call>` / JSON tool-calling scrubbers and ALL-CAPS casual prompt variations to `training/sft_chat.py` (dropping 3,604 tool-call rows, `0/5000` remaining) and ran a 250-step polish pass (`Chat-Val PPL = 3.244`), fixing `YO` / `HEY` / `HI` / `WHO ARE YOU` replies cleanly.
 - **2026-12-23 (`T-003`):** Updated `atom_odc.py` default chat system prompt to Atom's chill ODC identity and updated `run_chat.py` to auto-select `atom_odc_3b_chat_sft_best.pt` (`Chat-Val PPL = 3.835`, `3.00B` base `5.623` PPL); verified 10-turn live multi-turn chat on GPU 0 with zero refusals or copy loops.
 - **2026-12-23 (`T-003`):** Upgraded `training/sft_chat.py` to build a clean, refusal-free 36k everyday ChatML dataset (`HuggingFaceTB/smol-smoltalk` + strictly all-turn-scrubbed local shards + ~680 chill Atom ODC identity/architecture & casual banter multi-turn dialogues), wired in zero-atomic fused HIP forward+backward on Dual RX 9070 XT with WDDM-safe `13.5 / 13.0 GiB` caps and exact epoch shuffling on top of the `3.00B` (`5.623` PPL) base checkpoint.
 - **2026-12-23 (`T-002`):** Rewrote the top half of `README.md` (GitHub & Hugging Face) into a plain-English, non-technical-friendly overview (core idea, 3 simple takeaways, 26-second animated video, clean 5-row comparison, 2-command quickstart) and moved all equations, architecture diagrams, 3-way benchmarks, and training flags cleanly below the fold.
