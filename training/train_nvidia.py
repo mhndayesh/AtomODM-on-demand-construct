@@ -102,6 +102,7 @@ def main():
     ap.add_argument("--log_every", type=int, default=100)
     ap.add_argument("--no_fused_fwd", action="store_true", help="Disable fused Triton/HIP forward unpack")
     ap.add_argument("--no_fused_bwd", action="store_true", help="Disable fused Triton/HIP backward (use eager autograd)")
+    ap.add_argument("--compile", action="store_true", help="Use torch.compile (Inductor) on 32-layer transformer + chunked CE")
     ap.add_argument("--profile_phases", action="store_true", help="Measure exact per-phase ms breakdown on rank 0")
     args = ap.parse_args()
 
@@ -176,9 +177,30 @@ def main():
             f"[{args.name} NVIDIA-PURE-BF16] world={world} | GPU={torch.cuda.get_device_name(device)} | "
             f"mb={args.mb} ga={args.ga} L={args.seq_len} global_tok/step={world * args.mb * args.ga * args.seq_len:,} | "
             f"Total={fp['total_standalone_mb']} MB | FusedFwd={not args.no_fused_fwd} | FusedBwd={not args.no_fused_bwd} | "
-            f"CE_chunk={args.ce_chunk} | KeepBest={args.keep_best} | opt_loaded={opt_loaded}",
+            f"Compile={args.compile} | CE_chunk={args.ce_chunk} | KeepBest={args.keep_best} | opt_loaded={opt_loaded}",
             flush=True,
         )
+
+    # Optional TorchInductor fusion for 32-layer transformer + chunked CE elementwise passes
+    fwd_fn = model.forward_hidden_cached_v3
+    ce_chunk_fn = None
+    if args.compile:
+        def _ce_chunk_core(hc_bf: torch.Tensor, tc: torch.Tensor, lm_w_bf: torch.Tensor, inv_N: float, z_w: float):
+            logits = F.linear(hc_bf, lm_w_bf).float()
+            lse = torch.logsumexp(logits, dim=-1)
+            tgt_logits = logits.gather(1, tc.unsqueeze(1)).squeeze(1)
+            ce_part = (lse - tgt_logits).sum()
+            z_part = (z_w * (lse * lse)).sum() if z_w > 0.0 else torch.zeros((), dtype=torch.float32, device=hc_bf.device)
+            probs = torch.exp(logits - lse.unsqueeze(1))
+            if z_w > 0.0:
+                probs = probs * (1.0 + 2.0 * z_w * lse).unsqueeze(1)
+            probs = probs.scatter_add(1, tc.unsqueeze(1), torch.full((hc_bf.size(0), 1), -1.0, dtype=torch.float32, device=hc_bf.device))
+            d_logits_bf = (probs * inv_N).to(torch.bfloat16)
+            h_g = torch.matmul(d_logits_bf, lm_w_bf)
+            return ce_part, z_part, h_g, d_logits_bf
+
+        fwd_fn = torch.compile(model.forward_hidden_cached_v3)
+        ce_chunk_fn = torch.compile(_ce_chunk_core)
 
     eval_steps = sorted(set([args.eval_every * k for k in range(1, args.steps // args.eval_every + 1)] + [args.steps]))
     live_json_p = out_dir / f"{args.name}_audit.json"
@@ -229,13 +251,36 @@ def main():
                 if do_prof:
                     torch.cuda.synchronize(); tp1 = time.perf_counter()
                 with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                    h = model.forward_hidden_cached_v3(inp, w_cache, norms_bf, embed_bf)
+                    h = fwd_fn(inp, w_cache, norms_bf, embed_bf)
                 if do_prof:
                     torch.cuda.synchronize(); tp2 = time.perf_counter()
                     phase_ms["fwd"] += (tp2 - tp1) * 1000.0
-                ce_c, z_c, h_grad = model.chunked_ce_loss_and_grad_v2(
-                    h, tgt, embed_bf.detach(), w_grad_bf_acc, inv_ga=inv_ga, chunk_tokens=args.ce_chunk, z_loss_weight=1e-4
-                )
+                if ce_chunk_fn is not None:
+                    d_hid = model.cfg.hidden_size
+                    h_2d = h.reshape(-1, d_hid)
+                    t_1d = tgt.reshape(-1)
+                    n_tok = h_2d.size(0)
+                    inv_n = 1.0 / float(n_tok)
+                    h_grad_2d = torch.empty_like(h_2d)
+                    ce_sum = torch.zeros((), dtype=torch.float32, device=device)
+                    z_sum = torch.zeros((), dtype=torch.float32, device=device)
+                    lm_w_det = embed_bf.detach()
+                    with torch.no_grad():
+                        for c0 in range(0, n_tok, args.ce_chunk):
+                            c1 = min(n_tok, c0 + args.ce_chunk)
+                            hc_bf = h_2d[c0:c1].to(torch.bfloat16)
+                            ce_p, z_p, hg_p, dlg_bf = ce_chunk_fn(hc_bf, t_1d[c0:c1], lm_w_det, inv_n, 1e-4)
+                            ce_sum.add_(ce_p)
+                            z_sum.add_(z_p)
+                            h_grad_2d[c0:c1].copy_(hg_p)
+                            if inv_ga != 1.0:
+                                dlg_bf = dlg_bf * inv_ga
+                            w_grad_bf_acc.addmm_(dlg_bf.t(), hc_bf)
+                    ce_c, z_c, h_grad = ce_sum * inv_n, z_sum * inv_n, h_grad_2d.view_as(h)
+                else:
+                    ce_c, z_c, h_grad = model.chunked_ce_loss_and_grad_v2(
+                        h, tgt, embed_bf.detach(), w_grad_bf_acc, inv_ga=inv_ga, chunk_tokens=args.ce_chunk, z_loss_weight=1e-4
+                    )
                 if do_prof:
                     torch.cuda.synchronize(); tp3 = time.perf_counter()
                     phase_ms["ce"] += (tp3 - tp2) * 1000.0
