@@ -2,7 +2,7 @@
 
 [![Hugging Face Model](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-AtomODC-FFD21E?style=for-the-badge)](https://huggingface.co/mhndayesh/AtomODC-on-demand-construct)
 [![Read Paper PDF](https://img.shields.io/badge/Paper-ODC_Architecture_PDF-0891B2?style=for-the-badge)](docs/ODC_Architecture_Paper.pdf)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-00F0C8?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-00F0C8?style=for-the-badge)](LICENSE)
 
 > **⚠️ Architecture Proof-of-Concept (Not a Production Model):**  
 > `Atom ODC (360M)` is a research proof-of-concept trained on **`3B` tokens** to validate the **On-Demand Layer Construction (ODC)** architecture, fused GPU kernels, and VRAM savings (for reference, `SmolLM2-360M` was trained on `4,000B` tokens). Judge it as an architecture & systems study, not a production chatbot.
