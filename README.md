@@ -38,7 +38,20 @@ pip install -r requirements.txt
 python run_chat.py          # Auto-downloads the 170 MiB model from Hugging Face & starts chat
 ```
 
-> **Want the full math and study?** Read [**`docs/ODC_Architecture_Paper.pdf`**](docs/ODC_Architecture_Paper.pdf) or grab the weights on [**Hugging Face (`mhndayesh/AtomODC-on-demand-construct`)**](https://huggingface.co/mhndayesh/AtomODC-on-demand-construct).
+### Paper (`Preprint v1.3`)
+
+> **On-Demand Layer Construction (ODC): Decoupling Persistent Weight Storage from Transient Layer Computation in Transformers**  
+> *Mohannad Ayesh (2026)*  
+> 📄 **[Read / Download Full Paper PDF (`docs/ODC_Architecture_Paper.pdf`)](docs/ODC_Architecture_Paper.pdf)** &nbsp;|&nbsp; 🤗 **[Weights & Model Card on Hugging Face](https://huggingface.co/mhndayesh/AtomODC-on-demand-construct)**
+
+```bibtex
+@misc{ayesh2026odc,
+  title={On-Demand Layer Construction (ODC): Decoupling Persistent Weight Storage from Transient Layer Computation in Transformers},
+  author={Ayesh, Mohannad},
+  year={2026},
+  howpublished={\url{https://huggingface.co/mhndayesh/AtomODC-on-demand-construct}}
+}
+```
 
 ---
 ---
