@@ -4,6 +4,9 @@
 [![Read Paper PDF](https://img.shields.io/badge/Paper-ODC_Architecture_PDF-0891B2?style=for-the-badge)](docs/ODC_Architecture_Paper.pdf)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-00F0C8?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
 
+> **⚠️ Architecture Proof-of-Concept (Not a Production Model):**  
+> `Atom ODC (360M)` is a research proof-of-concept trained on **`3B` tokens** to validate the **On-Demand Layer Construction (ODC)** architecture, fused GPU kernels, and VRAM savings (for reference, `SmolLM2-360M` was trained on `4,000B` tokens). Judge it as an architecture & systems study, not a production chatbot.
+
 **Normal AI models keep every single layer loaded in GPU memory — even though 97% of them sit completely idle at any moment.**
 
 **On-Demand Layer Construction (ODC)** flips that around. Instead of storing 32 heavy layers, it stores **3 small shared building blocks** plus tiny per-layer recipes. When you send a prompt, it builds **one layer at a time**, runs your prompt through it, dissolves it, and builds the next one.
