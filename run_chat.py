@@ -35,9 +35,12 @@ def resolve_checkpoint(ckpt_arg: str, repo_id: str, filename: str) -> Path:
         if not p.exists():
             raise FileNotFoundError(f"Checkpoint not found: {p}")
         return p
-    local_default = HERE / "checkpoints" / "v14_standalone_pretrain" / "v14_standalone_500m_chat_sft_best.pt"
-    if local_default.exists():
-        return local_default
+    for cand in (
+        HERE / "checkpoints" / "v14_standalone_pretrain" / "atom_odc_3b_chat_sft_best.pt",
+        HERE / "checkpoints" / "v14_standalone_pretrain" / "v14_standalone_500m_chat_sft_best.pt",
+    ):
+        if cand.exists():
+            return cand
     from huggingface_hub import hf_hub_download
     print(f"Downloading {filename} from {repo_id}...", flush=True)
     return Path(hf_hub_download(repo_id=repo_id, filename=filename))

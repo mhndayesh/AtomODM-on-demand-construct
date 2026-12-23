@@ -20,6 +20,14 @@ _none_
 
 ## Closed
 
+### T-003 — Clean refusal-free ChatML SFT on 3.00B base checkpoint (smol-smoltalk + casual/identity mix)
+- **Status:** CLOSED
+- **Opened:** 2026-12-23
+- **Area:** `training/sft_chat.py`, `atom_odc.py`, `run_chat.py`
+- **Problem:** Build a clean, refusal-free everyday chat SFT pipeline on top of `atom_odc_hq_3b_step91560_ppl5.623.pt` using `HuggingFaceTB/smol-smoltalk` + strict all-turn boilerplate/refusal filtering + natural casual/identity dialogues (`nanochat` style) and latest zero-atomic fused HIP backward Dual-GPU training.
+- **Resolution:** Built 36k clean ChatML dataset (22k `HuggingFaceTB/smol-smoltalk` + 13.3k scrubbed local shards + 702 chill Atom ODC identity/casual dialogues, dropping 65,368 noisy/refusal chats), ran 2-epoch Dual-GPU fused SFT (`1,100` steps, `25.6k–32.8k tok/s`, `8.65 GiB` VRAM, Chat-Val PPL `4.539 -> 3.835`), updated `atom_odc.py` default chill system prompt & `run_chat.py` default local checkpoint to `atom_odc_3b_chat_sft_best.pt`, and verified 10-turn live chat with zero refusal boilerplate or copy loops.
+- **Docs to update:** `README.md` and `docs/ODC_Architecture_Paper.pdf` when uploading final 3.00B base + Chat SFT checkpoints to Hugging Face.
+
 ### T-002 — Simplify top half of GitHub & Hugging Face READMEs for general readers
 - **Status:** CLOSED
 - **Opened:** 2026-12-23

@@ -952,7 +952,7 @@ class V14HipGraphGenerator:
         self,
         tokenizer,
         user_message: str,
-        system_prompt: str = "You are a helpful, friendly, and concise AI assistant.",
+        system_prompt: str = "You are Atom, a chill, friendly, and concise AI assistant built with On-Demand Layer Construction (ODC).",
         max_new_tokens: int = 160,
         temperature: float = 0.6,
         top_p: float = 0.9,
