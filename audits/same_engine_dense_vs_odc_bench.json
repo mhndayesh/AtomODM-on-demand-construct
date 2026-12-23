@@ -1,0 +1,267 @@
+{
+  "device": "AMD Radeon RX 9070 XT",
+  "vram_cap_gib": 13.6,
+  "prompt_len": 32,
+  "gen_tokens": 128,
+  "b_star_fused": 8,
+  "odd_block_check_cos": 1.0,
+  "b1_greedy_exact_match": true,
+  "odc_auto": [
+    {
+      "batch": 1,
+      "kv_dtype": "bf16",
+      "decode_mode": "vector_first",
+      "graphed": true,
+      "tok_s": 76.0,
+      "ms_per_step": 13.16,
+      "vram_gib": 0.425,
+      "b1_token_sum": 256,
+      "status": "ok"
+    },
+    {
+      "batch": 8,
+      "kv_dtype": "bf16",
+      "decode_mode": "vector_first",
+      "graphed": true,
+      "tok_s": 434.3,
+      "ms_per_step": 18.42,
+      "vram_gib": 0.553,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 16,
+      "kv_dtype": "bf16",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 881.9,
+      "ms_per_step": 18.14,
+      "vram_gib": 0.537,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 32,
+      "kv_dtype": "bf16",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 1765.1,
+      "ms_per_step": 18.13,
+      "vram_gib": 0.653,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 64,
+      "kv_dtype": "bf16",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 3516.9,
+      "ms_per_step": 18.2,
+      "vram_gib": 0.89,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 256,
+      "kv_dtype": "bf16",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 11175.0,
+      "ms_per_step": 22.91,
+      "vram_gib": 2.305,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 512,
+      "kv_dtype": "bf16",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 15923.5,
+      "ms_per_step": 32.15,
+      "vram_gib": 4.186,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 1024,
+      "kv_dtype": "bf16",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 20057.0,
+      "ms_per_step": 51.05,
+      "vram_gib": 7.387,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 2048,
+      "kv_dtype": "bf16",
+      "status": "OOM",
+      "vram_before_oom_gib": 13.429
+    },
+    {
+      "batch": 2048,
+      "kv_dtype": "fp8",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 15298.7,
+      "ms_per_step": 133.87,
+      "vram_gib": 7.572,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 3072,
+      "kv_dtype": "fp8",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 15542.7,
+      "ms_per_step": 197.65,
+      "vram_gib": 10.944,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 3584,
+      "kv_dtype": "fp8",
+      "decode_mode": "layer_by_layer",
+      "graphed": false,
+      "tok_s": 11136.8,
+      "ms_per_step": 321.82,
+      "vram_gib": 12.631,
+      "b1_token_sum": 0,
+      "status": "ok"
+    }
+  ],
+  "same_engine_dense": [
+    {
+      "batch": 1,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": true,
+      "tok_s": 181.8,
+      "ms_per_step": 5.5,
+      "vram_gib": 0.929,
+      "b1_token_sum": 256,
+      "status": "ok"
+    },
+    {
+      "batch": 8,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": true,
+      "tok_s": 1158.2,
+      "ms_per_step": 6.91,
+      "vram_gib": 1.057,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 16,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 1121.6,
+      "ms_per_step": 14.27,
+      "vram_gib": 1.041,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 32,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 2287.0,
+      "ms_per_step": 13.99,
+      "vram_gib": 1.159,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 64,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 4483.4,
+      "ms_per_step": 14.27,
+      "vram_gib": 1.394,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 256,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 21109.1,
+      "ms_per_step": 12.13,
+      "vram_gib": 2.811,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 512,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 23850.9,
+      "ms_per_step": 21.47,
+      "vram_gib": 4.691,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 1024,
+      "kv_dtype": "bf16",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 25117.4,
+      "ms_per_step": 40.77,
+      "vram_gib": 7.893,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 2048,
+      "kv_dtype": "bf16",
+      "status": "OOM",
+      "vram_before_oom_gib": 13.424
+    },
+    {
+      "batch": 2048,
+      "kv_dtype": "fp8",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 16595.9,
+      "ms_per_step": 123.4,
+      "vram_gib": 8.077,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 3072,
+      "kv_dtype": "fp8",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 16063.8,
+      "ms_per_step": 191.24,
+      "vram_gib": 11.45,
+      "b1_token_sum": 0,
+      "status": "ok"
+    },
+    {
+      "batch": 3584,
+      "kv_dtype": "fp8",
+      "decode_mode": "prematerialized_dense",
+      "graphed": false,
+      "tok_s": 5864.5,
+      "ms_per_step": 611.13,
+      "vram_gib": 13.137,
+      "b1_token_sum": 0,
+      "status": "ok"
+    }
+  ]
+}

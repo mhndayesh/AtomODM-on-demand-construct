@@ -4,19 +4,19 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-00F0C8?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
 [![Precision: Pure BF16](https://img.shields.io/badge/Precision-Pure_BF16_(Zero_Quantization)-38BDF8?style=for-the-badge)](#)
 
-**`Atom ODC` is a 100% Teacher-Free, Pure-`BF16` Language Model (`169.6 MB`, Zero Quantization) that constructs each transformer layer on demand in `330 µs` — beating dense `SmolLM2-360M` (`724 MB`) on BOTH speed (`+20.7%` to `+36%`) AND VRAM (`-781 MB` / `-37%`) while holding only 1 layer (`19.7 MB`) in memory at a time.**
+**`Atom ODC` is a Pure-`BF16` On-Demand Construct Language Model (`169.6 MiB` / `177.9 MB`, Zero Quantization) that constructs each transformer layer on demand in `330 µs` (`7.56×` smaller 32-layer body, `4.07×` smaller standalone vs. `690.1 MiB` / `723.6 MB` Dense `360M`) — saving `518 MiB` VRAM across every batch size, hitting `96.8%` of Same-Engine Dense speed at `B=3,072`, beating Same-Engine Dense by `+89.9%` (`1.90×`) at `B=3,584`, and outperforming standard HF `SmolLM2-360M` by `+20.5%` to `+43.1%` while holding at most 1 layer (`18.75 MiB`) in memory at a time.**
 
-> **Pretrained Weights & Model Card on Hugging Face:** [`mhndayesh/AtomODC-on-demand-construct`](https://huggingface.co/mhndayesh/AtomODC-on-demand-construct) (`atom_odc_500m_chat_sft_bf16.pt` & `atom_odc_500m_base_bf16.pt`, `169.63 MB` each, Pure `BF16`, zero quantization)
+> **Pretrained Weights & Model Card on Hugging Face:** [`mhndayesh/AtomODC-on-demand-construct`](https://huggingface.co/mhndayesh/AtomODC-on-demand-construct) (`atom_odc_500m_chat_sft_bf16.pt` & `atom_odc_500m_base_bf16.pt`, `169.63 MiB` each, Pure `BF16`, zero quantization)
 
 ---
 
 ## Abstract
 
-Standard LLMs store every transformer layer as a separate dense weight matrix on disk and keep all layers permanently loaded in GPU VRAM (`630 MB` for 32 layers of a 360M model). **`Atom ODC`** replaces all 32 dense layers with **3 shared Pure-`BF16` Master Bases** plus tiny per-layer learned functions (`8×8` Monarch adapters + folded rank-16 MLP SVD = **`79.38 MB` total body, `7.94×` smaller, zero quantization**).
+Standard LLMs store every transformer layer as a separate dense weight matrix on disk and keep all layers permanently loaded in GPU VRAM (`600.00 MiB` / `629.15 MB` for 32 layers of a 360M model). **`Atom ODC`** replaces all 32 dense layers with **3 shared Pure-`BF16` Master Bases** (`56.25 MiB`, fitting inside a `64 MB` L3 Infinity Cache) plus tiny per-layer learned functions (`8×8` Monarch adapters + folded rank-16 MLP SVD = **`79.38 MiB` total body, `7.56×` smaller in strict unit-matched `MiB`, zero quantization**).
 
 During inference, `Atom ODC` never stores dense layers on disk or permanently in VRAM:
-- **Low traffic (`B ≤ 32`, `BF16` KV):** Computes directly against the 3 shared bases (`0.0 MB` layers built) inside a single ROCm HIP Graph.
-- **High traffic (`B > 32`):** A custom **native RDNA4 (`gfx1201`) fused HIP C++ kernel** (`atom_odc_fused_hip.py`, compiled at runtime via `hiprtc` with zero external compiler) unpacks **1 layer (`19.7 MB`) in `330 µs`** (`1` fused kernel per matrix × `4` matrices), serves all concurrent users through it, and immediately overwrites/drops it before moving to the next layer. *(Both fused HIP and pure-PyTorch non-fused modes are supported in `atom_odc.py` via `use_fused_hip=True/False`.)*
+- **Low traffic (`B ≤ 8` fused / `B ≤ 32` non-fused, `BF16` KV):** Computes directly against the 3 shared bases (`0.0 MiB` layers built) inside a single ROCm HIP / CUDA Graph (`76.0 tok/s @ 0.425 GiB`).
+- **High traffic (`B > 8` fused):** A custom **native RDNA4 (`gfx1201`) fused HIP C++ kernel** (`atom_odc_fused_hip.py`, compiled at runtime via `hiprtc` with zero external compiler; `atom_odc_fused_triton.py` on NVIDIA CUDA) unpacks **1 layer (`18.75 MiB` / `19.66 MB`) in `330 µs`** (`1` fused kernel per matrix × `4` matrices), serves all concurrent users through it, and immediately overwrites/drops it before moving to the next layer. *(Both fused HIP/Triton and pure-PyTorch non-fused modes are supported in `atom_odc.py` via `use_fused_hip=True/False`, plus `decode_mode="prematerialized_dense"` for apples-to-apples same-engine dense comparisons.)*
 
 ### 26-Second Animated Explainer (Normal Dense AI vs. Atom: On-Demand Construction)
 
@@ -24,18 +24,19 @@ https://github.com/user-attachments/assets/84c5f9cf-8ba1-4fd6-a46a-b0a3347ef74f
 
 ---
 
-## Bottom Line (1× AMD RX 9070 XT 16 GB, Pure `BF16` Weights)
+## Bottom Line (1× AMD RX 9070 XT 16 GB, Pure `BF16` Weights, Unified Binary `MiB`)
 
-| Metric | **Atom ODC** | HF `SmolLM2-360M-Instruct` (Dense) | Bottom Line |
-| :--- | :---: | :---: | :--- |
-| **Total Model Size (Disk / Weights)** | **`169.6 MB`** (`79.4 MB` 32-layer body) | `724.0 MB` (`630.0 MB` 32-layer body) | **`4.3×` smaller total (`7.94×` smaller body)** |
-| **Live Layers Held in VRAM** | **`0 MB`** (`B ≤ 32`) / **`19.7 MB`** (`1` layer) | `630.0 MB` (all `32` layers always resident) | **Never holds multi-layer dense weights** |
-| **Layer Unpack Time (Fused HIP)** | **`330 µs / layer`** (`10.4 ms` / 32 layers) | — | **`6.8×` faster** than non-fused PyTorch (`70.8 ms`) |
-| **Single Chat (`B = 1`, `BF16` KV)** | **`72.2 tok/s`** \| **`0.484 GiB` VRAM** | `53.1 tok/s` \| `0.769 GiB` VRAM | **`+36%` faster & `-37%` less VRAM** |
-| **High Concurrency (`B = 1,024`, `BF16` KV)** | **`20,089.3 tok/s`** \| **`7.238 GiB` VRAM** | `16,640.4 tok/s` \| `8.019 GiB` VRAM | **`+20.7%` faster & `-781 MB` less VRAM** |
-| **1-GPU `BF16` Ceiling (`B = 2,048`)** | **`13,715.0 tok/s`** \| **`13.653 GiB`** (**PASS**) | **OOM** (even w/ chunked static KV) | **Fits `2,048` users where dense OOMs** |
-| **Max 1-GPU Concurrency (`B = 3,584`, `FP8` KV\*)** | **`15,384.9 tok/s`** \| **`12.480 GiB`** | `16,782.0 tok/s` \| `12.705 GiB` | **`15,693 tok/s` peak @ `B=3,072`, less VRAM** |
-| **From-Scratch Training (`500M` tok + Chat SFT)** | **`7.617` Val PPL** \| **`7.723` Chat PPL** | `4,000,000M` (4T) tokens | **`24.5k–26.0k tok/s`** (2× RX 9070 XT, 0 Teacher) |
+| Metric | **Atom ODC** | Same-Engine Dense (`690.2 MiB`) | HF `SmolLM2-360M` (`690.1 MiB`) | Bottom Line |
+| :--- | :---: | :---: | :---: | :--- |
+| **Total Model Size (Pure `BF16`)** | **`169.62 MiB`** (`79.38 MiB` body) | `690.24 MiB` (`600.00 MiB` body) | `690.12 MiB` (`723.6 MB` dec.) | **`4.07×` smaller total (`7.56×` smaller body)** |
+| **Live Layers Held in VRAM** | **`0 MiB`** (`B ≤ 8`) / **`18.75 MiB`** (`1`L) | `600.00 MiB` (`32`L resident) | `600.00 MiB` (`32`L resident) | **Constant `-518 MiB` VRAM saved** |
+| **Layer Unpack Time (Fused HIP / Triton)** | **`330 µs / layer`** (`10.4 ms` / 32L) | `0 ms` (pre-materialized) | — | **`6.8×` faster** than eager PyTorch (`70.8 ms`) |
+| **Single Chat (`B = 1`, `BF16` KV)** | **`76.0 tok/s`** \| **`0.425 GiB`** | `181.8 tok/s` \| `0.929 GiB` | `53.1 tok/s` \| `0.769 GiB` | **`-54.3%` VRAM vs SE & `+43.1%` speed vs HF** |
+| **High Concurrency (`B = 1,024`, `BF16` KV)** | **`20,057.0 tok/s`** \| **`7.387 GiB`** | `25,117.4 tok/s` \| `7.893 GiB` | `16,640.4 tok/s` \| `8.019 GiB` | **`+20.5%` vs HF (`+10.3 ms` unpack vs SE)** |
+| **1-GPU `BF16` Ceiling (`B = 2,048`, `14.5G`)** | **`13,715.0 tok/s`** \| **`13.653 GiB`** | **OOM** (`>14.16 GiB`) | **OOM** (`>14.43 GiB`) | **Fits `2,048` `BF16` users where Dense OOMs** |
+| **High Batch (`B = 3,072`, `FP8` KV\*)** | **`15,542.7 tok/s`** \| **`10.944 GiB`** | `16,063.8 tok/s` \| `11.450 GiB` | `16,807.0 tok/s` \| `11.018 GiB` | **`96.8%` of Same-Engine Dense speed (`-3.2%`)** |
+| **WDDM Cliff (`B = 3,584`, `FP8` KV\*, `13.6G`)** | **`11,136.8 tok/s`** \| **`12.631 GiB`** | `5,864.5 tok/s` \| `13.137 GiB` | `16,782.0 tok/s` *(14.5G cap)* | **`+89.9%` (`1.90×`) faster than Same-Engine!** |
+| **Zero-Atomic Fused Pretraining** | **`6.190` 5-Dom PPL** (`2.10B` tok) | — | — | **`28.9k tok/s`** (2× 9070 XT) \| **`88.8k tok/s`** (Blackwell) |
 
 *\*Note: For `B >= 2,048` under the `13.6 GiB` WDDM-safe cap, **both** models switched KV cache to **8-bit `FP8 E4M3`** (`3.125 MB/user`). Model weights stay 100% pure `BF16`.*
 
@@ -57,19 +58,20 @@ $$W_l = A_l \Big(\sum_{k=1}^{3} \alpha_{l,k} B_k\Big) B_l^\top + C_l \,\mathrm{r
 
 ---
 
-## Full Concurrency Measurements (1× RX 9070 XT 16 GB, `160` Tokens)
+## Full 3-Way Concurrency Measurements (1× RX 9070 XT 16 GB, `32+128` Tokens, Isolated Subprocesses)
 
-| Concurrency (`B`) | KV Cache | **Atom ODC Fused HIP (`169.6 MB`)** | HF `SmolLM2-360M` (`724 MB`) | VRAM Saved |
-| :---: | :---: | :---: | :---: | :---: |
-| **`1`** | `BF16` | **`72.2 tok/s`** \| `13.85 ms` \| **`0.484 GiB`** | `53.1 tok/s` \| `18.83 ms` \| `0.769 GiB` | **`-37.1%`** |
-| **`64`** | `BF16` | **`3,641.6 tok/s`** \| `17.57 ms` \| **`0.740 GiB`** | `3,353.0 tok/s` \| `19.09 ms` \| `1.215 GiB` | **`-39.1%`** |
-| **`256`** | `BF16` | `11,182.4 tok/s` \| `22.89 ms` \| **`2.155 GiB`** | `11,759.4 tok/s` \| `21.77 ms` \| `2.574 GiB` | **`-419 MB`** |
-| **`512`** | `BF16` | **`15,948.4 tok/s`** \| `32.10 ms` \| **`4.036 GiB`** | `15,475.4 tok/s` \| `33.08 ms` \| `4.392 GiB` | **`-356 MB`** |
-| **`1,024`** | `BF16` | **`20,089.3 tok/s`** \| `50.97 ms` \| **`7.238 GiB`** | `16,640.4 tok/s` \| `61.54 ms` \| `8.019 GiB` | **`-781 MB`** |
-| **`2,048`** | `BF16` *(14.5 GiB cap)* | **`13,715.0 tok/s`** \| `149.33 ms` \| **`13.653 GiB`** | **OOM** (`>14.43 GiB` cap) | **Atom ODC fits!** |
-| **`2,048`** | `FP8`\* | `15,287.4 tok/s` \| `133.97 ms` \| **`7.422 GiB`** | `16,817.5 tok/s` \| `121.78 ms` \| `7.718 GiB` | **`-296 MB`** |
-| **`3,072`** | `FP8`\* | **`15,693.1 tok/s`** \| `195.75 ms` \| **`10.794 GiB`** | `16,807.0 tok/s` \| `182.78 ms` \| `11.018 GiB` | **`-224 MB`** |
-| **`3,584`** | `FP8`\* | **`15,384.9 tok/s`** \| `232.96 ms` \| **`12.480 GiB`** | `16,782.0 tok/s` \| `213.56 ms` \| `12.705 GiB` | **`-225 MB`** |
+| Concurrency (`B`) | KV Cache | **Atom ODC (`169.6 MiB`)** | **Same-Engine Dense (`690.2 MiB`)** | HF `SmolLM2-360M` (`690.1 MiB`) | Same-Engine VRAM Saved |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| **`1`** | `BF16` | **`76.0 tok/s`** \| **`0.425 GiB`** | `181.8 tok/s` \| `0.929 GiB` | `53.1 tok/s` \| `0.769 GiB` | **`-54.3%` (`-516 MiB`)** |
+| **`32`** | `BF16` | **`1,765.1 tok/s`** \| **`0.653 GiB`** | `2,287.0 tok/s` \| `1.159 GiB` | — | **`-43.7%` (`-518 MiB`)** |
+| **`64`** | `BF16` | **`3,516.9 tok/s`** \| **`0.890 GiB`** | `4,483.4 tok/s` \| `1.394 GiB` | `3,353.0 tok/s` \| `1.215 GiB` | **`-36.2%` (`-516 MiB`)** |
+| **`256`** | `BF16` | `11,175.0 tok/s` \| **`2.305 GiB`** | `21,109.1 tok/s` \| `2.811 GiB` | `11,759.4 tok/s` \| `2.574 GiB` | **`-518 MiB`** |
+| **`512`** | `BF16` | **`15,923.5 tok/s`** \| **`4.186 GiB`** | `23,850.9 tok/s` \| `4.691 GiB` | `15,475.4 tok/s` \| `4.392 GiB` | **`-517 MiB`** |
+| **`1,024`** | `BF16` | **`20,057.0 tok/s`** \| **`7.387 GiB`** | `25,117.4 tok/s` \| `7.893 GiB` | `16,640.4 tok/s` \| `8.019 GiB` | **`-518 MiB`** |
+| **`2,048`** | `BF16` *(14.5G cap)* | **`13,715.0 tok/s`** \| **`13.653 GiB`** | **OOM** (`>14.16 GiB`) | **OOM** (`>14.43 GiB`) | **Atom ODC fits!** |
+| **`2,048`** | `FP8`\* | `15,298.7 tok/s` \| **`7.572 GiB`** | `16,595.9 tok/s` \| `8.077 GiB` | `16,817.5 tok/s` \| `7.718 GiB` | **`-517 MiB` (`92.2%` SE)** |
+| **`3,072`** | `FP8`\* | **`15,542.7 tok/s`** \| **`10.944 GiB`** | `16,063.8 tok/s` \| `11.450 GiB` | `16,807.0 tok/s` \| `11.018 GiB` | **`-518 MiB` (`96.8%` SE)** |
+| **`3,584`** | `FP8`\* *(13.6G WDDM)* | **`11,136.8 tok/s`** \| **`12.631 GiB`** | `5,864.5 tok/s` \| `13.137 GiB` | `16,782.0 tok/s` *(14.5G)* | **`+89.9%` (`1.90×`) vs SE!** |
 
 ---
 

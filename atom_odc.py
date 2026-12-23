@@ -6,16 +6,16 @@ Atom ODC (On-Demand Construct) — 100% Standalone Teacher-Free Pure-`BF16` Lang
 
 Key Standalone Design & Optimizations:
   - ZERO Teacher / ZERO external HuggingFace weights required!
-  - Pure-`BF16` parameter footprint (169.63 MB total standalone: 79.38 MB 32-layer FuncGen body
-    + 90.00 MB tied embed_tokens/lm_head + 0.25 MB Sandwich/QK RMSNorms; 7.94x smaller body!).
+  - Pure-`BF16` parameter footprint (169.62 MiB / 177.86 MB total standalone: 79.38 MiB 32-layer FuncGen body
+    + 90.00 MiB tied embed_tokens/lm_head + 0.24 MiB Sandwich/QK RMSNorms; 7.56x smaller body & 4.07x smaller total vs. 600.00 MiB / 690.12 MiB dense!).
   - From-Scratch Variance-Preserving Init:
-      * Unit-L2-sphere `alpha[l]` across K=3 bases so every layer starts with identical variance.
-      * Exact identity start (`dA=0, dB=0, C=0, D=0`) + LoRA-style asymmetric SVD (`U=0, V~N(0,0.02)`).
+      * Unit-L2-sphere `alpha[l]` and shifted unit-circle `beta[l]` across K=3 bases.
+      * Exact identity Branch-1 start (`dA=0, dB=0`), saddle-free Branch-2 start (`C=0, D~N(0,0.02)`), and asymmetric SVD (`U=0, V~N(0,0.02)`).
       * GPT-2 depth-scaling `1/sqrt(2*L)` on residual output banks (`o_bank`, `dn_bank`).
   - C++ Fused `F.rms_norm` + Native `enable_gqa=True` Flash/SDPA + Precomputed RoPE cos/sin.
   - Auto-Switching On-Demand Inference (`AtomODCGenerator` / `V14HipGraphGenerator`):
-      * B <= 32 (bf16 KV): Vector-First ROCm HIP Graph (`0.0 MB` dense layers materialized).
-      * B > 32: 1-Layer-At-A-Time Native Fused RDNA4 HIP C++ Unpack (`330 us/layer`, `19.7 MB` live).
+      * B <= 8 (bf16 KV): Vector-First ROCm HIP / CUDA Graph (`0.0 MiB` dense layers materialized).
+      * B > 8: 1-Layer-At-A-Time Native Fused RDNA4 HIP C++ / Triton Unpack (`330 us/layer`, `18.75 MiB` / `19.66 MB` live).
 """
 
 from __future__ import annotations
@@ -123,10 +123,12 @@ class V14FuncGenBank(nn.Module):
         self.num_bases = num_bases
         self.b = block_size
         self.svd_rank = svd_rank
+        assert out_dim % block_size == 0 and in_dim % block_size == 0, "Dims must be divisible by block_size"
         self.nbo = out_dim // block_size
         self.nbi = in_dim // block_size
-        self.shift_r = out_dim // 2 + block_size // 2
-        self.shift_c = in_dim // 2 + block_size // 2
+        # General half-matrix + half-block shift: guarantees shift % b == b // 2 for BOTH even and odd block counts!
+        self.shift_r = (self.nbo // 2) * block_size + (block_size // 2)
+        self.shift_c = (self.nbi // 2) * block_size + (block_size // 2)
 
         # 1. Shared Master Bases (FP32 master weights, cast to BF16 in forward)
         base_std = (1.0 / math.sqrt(in_dim)) * residual_scale
@@ -196,8 +198,10 @@ class V14FuncGenBank(nn.Module):
         return W
 
     @torch.no_grad()
-    def prepare_for_inference(self):
-        """Zero-copy BF16 inference setup (never duplicates bases/adapters when already BF16)."""
+    def prepare_for_inference(self, force: bool = False):
+        """Zero-copy BF16 inference setup (idempotent so existing captured HIP/CUDA Graphs never lose buffer pointers)."""
+        if self._inf_ready and not force:
+            return
         b_src = self.bases.data if (self.bases.dtype == torch.bfloat16 and self.bases.is_contiguous()) else self.bases.detach().to(torch.bfloat16).contiguous()
         # Zero-copy view [K*od, id] so ONE single GEMM multiplies x against ALL 3 bases at once!
         self.register_buffer("_bases_flat_bf", b_src.view(self.num_bases * self.out_dim, self.in_dim), persistent=False)
@@ -595,9 +599,10 @@ class V14HipGraphGenerator:
         self._unpack_stream = torch.cuda.Stream(device=self.device) if (prefetch_next_layer and self.device.type == "cuda") else None
         self._kv_torch_dtype = torch.float8_e4m3fn if kv_dtype == "fp8" else torch.bfloat16
         if decode_mode == "auto":
-            # B <= 32 on CUDA/ROCm: bandwidth-bound -> Vector-First HIP/CUDA Graph (0.0 MB dense layers!)
-            # B >= 64 or CPU: 1-Layer-At-A-Time On-Demand Build (no graph pool bloat / works on CPU!)
-            self.decode_mode = "vector_first" if (self.device.type == "cuda" and batch_size <= 32 and kv_dtype == "bf16") else "layer_by_layer"
+            # Exact FLOP/latency crossover with 10.4 ms Fused Unpack is B* = 8 (12 B* MN ~= 2 B* MN + 98 MN => B*_FLOP ~= 10;
+            # B* = 32 only applies when fused unpack is unavailable and eager unpack takes 70.8 ms).
+            b_star = 8 if self.use_fused_hip else 32
+            self.decode_mode = "vector_first" if (self.device.type == "cuda" and batch_size <= b_star and kv_dtype == "bf16") else "layer_by_layer"
         else:
             self.decode_mode = decode_mode
 
@@ -627,21 +632,33 @@ class V14HipGraphGenerator:
         self.g_attn_mask = torch.zeros(1, 1, 1, max_seq_len, dtype=torch.bfloat16, device=self.device)
         self.g_logits = torch.zeros(batch_size, cfg.vocab_size, dtype=torch.bfloat16, device=self.device)
         self.graph: Optional[torch.cuda.CUDAGraph] = None
-        # Pre-allocate reusable 1-layer (or 2-layer for prefetch) scratch buffers for zero-malloc fused HIP unpack!
+        # Optional pre-materialized dense mode (600.00 MiB all-32-layer resident weights) for apples-to-apples same-engine benchmarking
+        self._dense_layers: Optional[list[tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]]] = None
         self._layer_bufs: Optional[list[tuple[torch.Tensor, ...]]] = None
-        if self.use_fused_hip:
-            n_slots = 2 if prefetch_next_layer else 1
-            self._layer_bufs = [
-                (
-                    torch.empty((model.qkv_bank.out_dim, model.qkv_bank.in_dim), dtype=torch.bfloat16, device=self.device),
-                    torch.empty((model.o_bank.out_dim, model.o_bank.in_dim), dtype=torch.bfloat16, device=self.device),
-                    torch.empty((model.gu_bank.out_dim, model.gu_bank.in_dim), dtype=torch.bfloat16, device=self.device),
-                    torch.empty((model.dn_bank.out_dim, model.dn_bank.in_dim), dtype=torch.bfloat16, device=self.device),
-                )
-                for _ in range(n_slots)
+        if self.decode_mode == "prematerialized_dense":
+            build_once = self.model._build_4_fused if self.use_fused_hip else (lambda l, bufs=None: self.model._build_4(l))
+            self._dense_layers = [
+                tuple(w.contiguous() for w in build_once(l, None))
+                for l in range(cfg.num_hidden_layers)
             ]
-        if self.decode_mode == "vector_first":
-            self._capture_decode_graph()
+            b_star_dense = 8 if self.use_fused_hip else 32
+            if self.device.type == "cuda" and batch_size <= b_star_dense and kv_dtype == "bf16":
+                self._capture_decode_graph(dense_graph=True)
+        else:
+            # Pre-allocate reusable 1-layer (or 2-layer for prefetch) scratch buffers for zero-malloc fused HIP unpack!
+            if self.use_fused_hip and self.decode_mode != "vector_first":
+                n_slots = 2 if prefetch_next_layer else 1
+                self._layer_bufs = [
+                    (
+                        torch.empty((model.qkv_bank.out_dim, model.qkv_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+                        torch.empty((model.o_bank.out_dim, model.o_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+                        torch.empty((model.gu_bank.out_dim, model.gu_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+                        torch.empty((model.dn_bank.out_dim, model.dn_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+                    )
+                    for _ in range(n_slots)
+                ]
+            if self.decode_mode == "vector_first":
+                self._capture_decode_graph(dense_graph=False)
 
     @torch.no_grad()
     def _decode_step_body(self):
@@ -683,6 +700,47 @@ class V14HipGraphGenerator:
         self.g_logits.copy_(F.linear(x[:, 0, :], self.emb_bf))
 
     @torch.no_grad()
+    def _decode_step_dense_graph_body(self):
+        """Same-engine pre-materialized dense decode body (captured into HIP/CUDA Graph for B <= 32)."""
+        assert self._dense_layers is not None
+        cfg = self.cfg
+        d, hq, hkv, hd = cfg.hidden_size, cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim
+        q_dim, kv_dim = hq * hd, hkv * hd
+        B = self.B
+
+        x = F.embedding(self.g_tok, self.emb_bf)
+        cos = self.model.rope_cos[:, :, self.g_pos, :]
+        sin = self.model.rope_sin[:, :, self.g_pos, :]
+
+        for l in range(cfg.num_hidden_layers):
+            W_qkv, W_o, W_gu, W_dn = self._dense_layers[l]
+            h = F.rms_norm(x, (d,), self.in_norms_bf[l], cfg.rms_norm_eps)
+            qkv = F.linear(h, W_qkv)
+            q = F.rms_norm(qkv[..., :q_dim].view(B, 1, hq, hd).contiguous(), (hd,), self.q_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
+            k = F.rms_norm(qkv[..., q_dim : q_dim + kv_dim].view(B, 1, hkv, hd).contiguous(), (hd,), self.k_norms_bf[l], cfg.rms_norm_eps).transpose(1, 2)
+            v = qkv[..., q_dim + kv_dim :].view(B, 1, hkv, hd).transpose(1, 2)
+            q, k = apply_rope(q, k, cos, sin)
+
+            self.k_cache[l].index_copy_(2, self.g_pos, k)
+            self.v_cache[l].index_copy_(2, self.g_pos, v)
+
+            attn_out = F.scaled_dot_product_attention(
+                q, self.k_cache[l], self.v_cache[l], attn_mask=self.g_attn_mask, enable_gqa=True
+            )
+            attn_out = attn_out.transpose(1, 2).contiguous().view(B, 1, d)
+            a_proj = F.linear(attn_out, W_o)
+            x = x + F.rms_norm(a_proj, (d,), self.post_attn_norms_bf[l], cfg.rms_norm_eps)
+
+            h = F.rms_norm(x, (d,), self.post_norms_bf[l], cfg.rms_norm_eps)
+            gu = F.linear(h, W_gu)
+            act = F.silu(gu[..., : cfg.intermediate_size]) * gu[..., cfg.intermediate_size :]
+            m_proj = F.linear(act, W_dn)
+            x = x + F.rms_norm(m_proj, (d,), self.post_mlp_norms_bf[l], cfg.rms_norm_eps)
+
+        x = F.rms_norm(x, (d,), self.final_norm_bf, cfg.rms_norm_eps)
+        self.g_logits.copy_(F.linear(x[:, 0, :], self.emb_bf))
+
+    @torch.no_grad()
     def _decode_step_layer_by_layer(self, pos_int: int):
         """
         High-Concurrency True On-Demand Decode (B >= 64):
@@ -701,7 +759,7 @@ class V14HipGraphGenerator:
         kv_end = pos_int + 1
 
         compute_stream = torch.cuda.current_stream(self.device) if self.device.type == "cuda" else None
-        unpack_stream = self._unpack_stream if (self.prefetch_next_layer and compute_stream is not None) else None
+        unpack_stream = self._unpack_stream if (self._dense_layers is None and self.prefetch_next_layer and compute_stream is not None) else None
         build_fn = self.model._build_4_fused if self.use_fused_hip else (lambda l, bufs=None: self.model._build_4(l))
         prefetched = None
         prefetch_ev = None
@@ -714,7 +772,9 @@ class V14HipGraphGenerator:
 
         for l in range(cfg.num_hidden_layers):
             slot = l & 1
-            if unpack_stream is not None:
+            if self._dense_layers is not None:
+                W_qkv, W_o, W_gu, W_dn = self._dense_layers[l]
+            elif unpack_stream is not None:
                 compute_stream.wait_event(prefetch_ev)
                 W_qkv, W_o, W_gu, W_dn = prefetched
                 if self._layer_bufs is None:
@@ -780,7 +840,8 @@ class V14HipGraphGenerator:
             self._decode_step_layer_by_layer(pos)
 
     @torch.no_grad()
-    def _capture_decode_graph(self):
+    def _capture_decode_graph(self, dense_graph: bool = False):
+        body_fn = self._decode_step_dense_graph_body if dense_graph else self._decode_step_body
         # Warmup on side stream before capture
         self.g_tok.zero_()
         self.g_pos.fill_(0)
@@ -790,18 +851,18 @@ class V14HipGraphGenerator:
         s.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(s):
             for _ in range(3):
-                self._decode_step_body()
+                body_fn()
         torch.cuda.current_stream().wait_stream(s)
         torch.cuda.synchronize()
 
         self.graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(self.graph):
-            self._decode_step_body()
+            body_fn()
         torch.cuda.synchronize()
 
     @torch.no_grad()
     def prefill(self, input_ids: torch.Tensor) -> torch.Tensor:
-        """On-the-spot prefill (builds 1 layer at a time, drops immediately)."""
+        """On-the-spot prefill (builds 1 layer at a time, drops immediately; or uses resident layers in dense mode)."""
         B, S = input_ids.shape
         assert B == self.B and S < self.max_seq_len
         cfg = self.cfg
@@ -814,9 +875,21 @@ class V14HipGraphGenerator:
         cos = self.model.rope_cos[:, :, :S, :]
         sin = self.model.rope_sin[:, :, :S, :]
 
+        if self._dense_layers is None and self._layer_bufs is None and self.use_fused_hip:
+            scratch = (
+                torch.empty((self.model.qkv_bank.out_dim, self.model.qkv_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+                torch.empty((self.model.o_bank.out_dim, self.model.o_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+                torch.empty((self.model.gu_bank.out_dim, self.model.gu_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+                torch.empty((self.model.dn_bank.out_dim, self.model.dn_bank.in_dim), dtype=torch.bfloat16, device=self.device),
+            )
+        else:
+            scratch = self._layer_bufs[0] if self._layer_bufs else None
         build_fn = self.model._build_4_fused if self.use_fused_hip else (lambda l, bufs=None: self.model._build_4(l))
         for l in range(cfg.num_hidden_layers):
-            W_qkv, W_o, W_gu, W_dn = build_fn(l, self._layer_bufs[0] if self._layer_bufs else None)
+            if self._dense_layers is not None:
+                W_qkv, W_o, W_gu, W_dn = self._dense_layers[l]
+            else:
+                W_qkv, W_o, W_gu, W_dn = build_fn(l, scratch)
             chunk = 512 if B > 512 else B
             for s0 in range(0, B, chunk):
                 s1 = min(s0 + chunk, B)
