@@ -20,6 +20,14 @@ _none_
 
 ## Closed
 
+### T-002 — Simplify top half of GitHub & Hugging Face READMEs for general readers
+- **Status:** CLOSED
+- **Opened:** 2026-12-23
+- **Area:** `README.md`, Hugging Face model card (`README.md`)
+- **Problem:** The top of both GitHub and Hugging Face pages opened with dense jargon and benchmark numbers instead of clearly explaining the ODC idea, why it matters, and showing the 26-second animated explainer first.
+- **Resolution:** Rewrote the top half of both GitHub `README.md` and Hugging Face `README.md` into a plain-English explainer (3 simple takeaways, 26-second animated video near the top, clean 5-row comparison, theoretical scaling callout, 2-command quickstart) and moved all equations, diagrams, 3-way benchmarks, and training flags below the fold; uploaded updated model card to Hugging Face.
+- **Docs to update:** `none` (`README.md` and HF model card updated in this ticket).
+
 ### T-001 — Fix ODC audit findings across code, same-engine dense benchmark, README, and architecture paper
 - **Status:** CLOSED
 - **Opened:** 2026-12-23
